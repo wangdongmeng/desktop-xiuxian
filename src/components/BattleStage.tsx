@@ -61,6 +61,7 @@ interface Projectile {
   color: string;
   trail: { x: number; y: number }[];
   isSkySword?: boolean;
+  kind?: 'sword' | 'orb';
 }
 
 interface LightningBolt {
@@ -99,6 +100,57 @@ interface Shockwave {
   color: string;
   life: number;
   maxLife: number;
+}
+
+interface Afterimage {
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+}
+
+interface BaguaSeal {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface KillCut {
+  y: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+function getStageBiome(groundId: string, inBurst: boolean, specialBoss: boolean) {
+  if (inBurst) {
+    return { skyTop: '#fef3c7', skyBot: '#f5e6cc', mtn1: 'rgba(180, 115, 25, 0.16)', mtn2: 'rgba(146, 64, 14, 0.14)', mote: 'rgba(245, 158, 11, 0.55)', petal: 'rgba(217, 119, 6, 0.5)' };
+  }
+  if (specialBoss) {
+    return { skyTop: '#f5deda', skyBot: '#e8d7c8', mtn1: 'rgba(136, 40, 36, 0.18)', mtn2: 'rgba(74, 34, 32, 0.18)', mote: 'rgba(220, 38, 38, 0.4)', petal: 'rgba(185, 28, 28, 0.35)' };
+  }
+  const num = parseInt(groundId.replace(/\D/g, ''), 10) || 1;
+  if (num >= 35) {
+    // Celestial Immortal Domain
+    return { skyTop: '#f9f2df', skyBot: '#e8dfc9', mtn1: 'rgba(161, 128, 62, 0.18)', mtn2: 'rgba(92, 74, 42, 0.15)', mote: 'rgba(217, 119, 6, 0.42)', petal: 'rgba(245, 158, 11, 0.35)' };
+  }
+  if (num >= 19) {
+    // Ancient Sword Tomb / Ghost River
+    return { skyTop: '#e7eaf0', skyBot: '#d9dde6', mtn1: 'rgba(71, 85, 105, 0.2)', mtn2: 'rgba(51, 65, 85, 0.18)', mote: 'rgba(139, 92, 246, 0.38)', petal: 'rgba(99, 102, 241, 0.28)' };
+  }
+  if (num >= 15) {
+    // Crimson Volcano Valley
+    return { skyTop: '#f6e4dc', skyBot: '#e8cfc2', mtn1: 'rgba(154, 52, 18, 0.18)', mtn2: 'rgba(124, 45, 18, 0.16)', mote: 'rgba(234, 88, 12, 0.48)', petal: 'rgba(220, 38, 38, 0.36)' };
+  }
+  if (num >= 11) {
+    // Frozen Ice Abyss
+    return { skyTop: '#e8f3f5', skyBot: '#d6e7eb', mtn1: 'rgba(71, 118, 132, 0.18)', mtn2: 'rgba(45, 86, 98, 0.16)', mote: 'rgba(255, 255, 255, 0.8)', petal: 'rgba(56, 189, 248, 0.35)' };
+  }
+  // Azure Cloud Bamboo Hills (default Stages 1..10)
+  return { skyTop: '#f7f3eb', skyBot: '#eae0ce', mtn1: 'rgba(100, 116, 102, 0.16)', mtn2: 'rgba(62, 82, 70, 0.14)', mote: 'rgba(61, 139, 118, 0.3)', petal: 'rgba(196, 69, 58, 0.28)' };
 }
 
 const RARITY_HEX: Record<Rarity, string> = {
@@ -447,6 +499,8 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
     isBossFight,
     isTowerFight,
     bossTimer,
+    isTreasureGoblin,
+    goblinTimer,
     burstTimer,
     manualSlash,
   } = state;
@@ -464,7 +518,10 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
     dmgNums: [] as DamageNum[],
     beams: [] as LootBeam[],
     waves: [] as Shockwave[],
-    ambient: Array.from({ length: 22 }, () => ({
+    afterimages: [] as Afterimage[],
+    seals: [] as BaguaSeal[],
+    killCuts: [] as KillCut[],
+    ambient: Array.from({ length: 24 }, () => ({
       x: Math.random(),
       y: Math.random(),
       r: 1.2 + Math.random() * 2.2,
@@ -475,6 +532,13 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
     hitFlash: 0,
     playerHitFlash: 0,
     lunge: 0,
+    dashX: 0,
+    enemyLunge: 0,
+    petLunge: 0,
+    hitStop: 0,
+    moveIndex: 0,
+    combo: 0,
+    comboTimer: 0,
     lastSeq: 0,
     lastEnemySeq: 0,
     lastHealSeq: 0,
@@ -494,7 +558,41 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
     const fx = fxRef.current;
 
     fx.playerHitFlash = 0.28;
-    if (enemyAttackEvent.isHeavy) fx.shake = 7;
+    fx.enemyLunge = enemyAttackEvent.isHeavy ? 1.35 : 0.9;
+    if (enemyAttackEvent.isHeavy) {
+      fx.shake = 8;
+      fx.waves.push({
+        x: px,
+        y: py,
+        radius: 8,
+        maxRadius: compact ? 34 : 58,
+        color: '#dc2626',
+        life: 0.4,
+        maxLife: 0.4,
+      });
+    }
+
+    // Crimson demon claw slash on hero!
+    fx.slashes.push({
+      x: px,
+      y: py,
+      angle: 0.5 + (Math.random() - 0.5) * 0.6,
+      radius: compact ? 18 : 32,
+      color: enemyAttackEvent.isHeavy ? '#dc2626' : '#9333ea',
+      life: 0.26,
+      maxLife: 0.26,
+    });
+    if (enemyAttackEvent.isHeavy) {
+      fx.slashes.push({
+        x: px,
+        y: py,
+        angle: -0.6,
+        radius: compact ? 20 : 36,
+        color: '#ef4444',
+        life: 0.3,
+        maxLife: 0.3,
+      });
+    }
 
     fx.projectiles.push({
       x: mx - 16,
@@ -590,95 +688,308 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
     const my = h * 0.6;
 
     const fx = fxRef.current;
-    fx.lunge = 1;
+    fx.moveIndex = (fx.moveIndex + 1) % 4;
+    fx.combo += 1;
+    fx.comboTimer = 3.2;
     fx.hitFlash = 0.26;
-    if (battleEvent.isCrit || battleEvent.skillId || battleEvent.lightningProc) {
-      fx.shake = battleEvent.skillId === 'wanjian' ? 9 : 5.5;
+
+    const skId = battleEvent.skillId;
+    const isThunderSkill =
+      skId === 'palm_thunder' || skId === 'thunder' || skId === 'thunder_prison' || skId === 'chaos_tribulation';
+    const isMeleeSkill = skId === 'armor_break';
+
+    // Natural movement: ONLY true melee skills (御剑破甲) dash into the monster!
+    // Ranged sword & thunder skills cast gracefully in place with subtle posture recoil.
+    if (!compact && isMeleeSkill) {
+      fx.lunge = 1;
+      fx.dashX = (mx - px) * 0.62;
+      for (let g = 0; g < 3; g++) {
+        fx.afterimages.push({
+          x: px + (mx - px) * (0.16 + g * 0.18),
+          y: py - g * 3,
+          life: 0.28 + g * 0.05,
+          maxLife: 0.38,
+        });
+      }
+    } else {
+      fx.lunge = 0.32;
+    }
+
+    if (battleEvent.killed) {
+      fx.hitStop = 0.048;
+      fx.shake = Math.max(fx.shake, 7.5);
+      fx.killCuts.push({
+        y: my,
+        color: isThunderSkill ? '#9333ea' : battleEvent.isCrit ? '#f59e0b' : '#1c1b18',
+        life: 0.34,
+        maxLife: 0.34,
+      });
+    } else if (battleEvent.isCrit || skId || battleEvent.lightningProc) {
+      fx.shake =
+        skId === 'zhuxian_sword' || skId === 'chaos_tribulation'
+          ? 12
+          : skId === 'wanjian' || skId === 'thunder_prison'
+            ? 9
+            : 5;
     } else {
       fx.shake = 2;
     }
 
+    // Spirit Pet joins combat every 2nd strike with glowing elemental orb (not a sword!)
+    const curState = useGameStore.getState();
+    if (curState.activePet && fx.moveIndex % 2 === 1) {
+      fx.petLunge = 0.85;
+      const petColors: Record<PetId, string> = {
+        fox: '#f43f5e',
+        turtle: '#0ea5e9',
+        crane: '#a855f7',
+        dragon: '#f59e0b',
+      };
+      fx.projectiles.push({
+        x: px - (compact ? 22 : 42),
+        y: py - (compact ? 8 : 16),
+        tx: mx,
+        ty: my - 4,
+        progress: 0,
+        speed: 3.6,
+        arcHeight: -34,
+        color: petColors[curState.activePet] ?? '#f59e0b',
+        trail: [],
+        kind: 'orb',
+      });
+    }
+
+    // Spawn rotating Daoist Bagua Array beneath monster on Crit / Skill / Boss Kill!
+    if (battleEvent.isCrit || skId || battleEvent.killed) {
+      fx.seals.push({
+        x: mx,
+        y: my + (compact ? 12 : 24),
+        radius: compact ? 22 : 44,
+        color: isThunderSkill
+          ? '#9333ea'
+          : skId === 'wanjian' || skId === 'armor_break'
+            ? '#dc2626'
+            : battleEvent.isCrit
+              ? '#d97706'
+              : '#2e6f5e',
+        life: 0.65,
+        maxLife: 0.65,
+      });
+    }
+
     const curLocale = useGameStore.getState().locale ?? 'zh';
-    if (battleEvent.skillId) {
-      const sk = SKILLS.find((item) => item.id === battleEvent.skillId);
+    if (battleEvent.comboTitle) {
+      setSkillBanner(battleEvent.comboTitle);
+      setTimeout(() => setSkillBanner(null), 1300);
+    } else if (skId) {
+      const sk = SKILLS.find((item) => item.id === skId);
       if (sk) {
         setSkillBanner(locSkill(sk, curLocale).name);
         setTimeout(() => setSkillBanner(null), 950);
       }
     }
 
-    // 1. Spawn curved sword projectiles or Sword Rain (万剑归宗)
-    if (battleEvent.skillId === 'wanjian') {
-      for (let i = 0; i < 9; i++) {
-        fx.projectiles.push({
-          x: mx - 90 + Math.random() * 140,
-          y: -15 - Math.random() * 40,
-          tx: mx + (Math.random() - 0.5) * 40,
-          ty: my + (Math.random() - 0.5) * 20,
-          progress: 0,
-          speed: 3.4 + Math.random() * 1.4,
-          arcHeight: 0,
-          color: i % 2 === 0 ? '#ef4444' : '#f59e0b',
-          trail: [],
-          isSkySword: true,
+    const spawnBolt = (x1: number, y1: number, x2: number, y2: number, color: string, jitter = 22, life = 0.36) => {
+      const steps = 6;
+      const pts: { x: number; y: number }[] = [{ x: x1, y: y1 }];
+      for (let i = 1; i < steps; i++) {
+        const ratio = i / steps;
+        pts.push({
+          x: x1 + (x2 - x1) * ratio + (Math.random() - 0.5) * jitter,
+          y: y1 + (y2 - y1) * ratio + (Math.random() - 0.5) * jitter * 0.7,
         });
       }
+      pts.push({ x: x2, y: y2 });
+      fx.bolts.push({ points: pts, color, life, maxLife: life });
+    };
+
+    // 1. Per-Skill Distinct Choreography (Sword = Swords, Thunder = Pure Lightning, Melee = Close Slash!)
+    if (skId === 'palm_thunder') {
+      // 掌心雷: Direct crackling violet-cyan lightning arc from hero's palm to enemy (NO swords!)
+      spawnBolt(px + 20, py - 10, mx, my - 4, '#a855f7', 24, 0.34);
+      spawnBolt(px + 20, py - 10, mx + 6, my + 4, '#38bdf8', 18, 0.28);
+    } else if (skId === 'thunder') {
+      // 紫霄神雷: 2 towering forked violet Sky Lightning Bolts crashing from heavens (NO swords!)
+      spawnBolt(mx - 10, 0, mx, my + 8, '#9333ea', 28, 0.42);
+      spawnBolt(mx + 14, 0, mx + 4, my + 4, '#c084fc', 22, 0.34);
+    } else if (skId === 'thunder_prison') {
+      // 九天雷狱: 4 encircling Sky Lightning Pillars forming a Thunder Prison cage around enemy!
+      const offsets = [-30, -10, 10, 30];
+      offsets.forEach((ox, idx) => {
+        spawnBolt(mx + ox, 0, mx + ox * 0.65, my + 14, idx % 2 === 0 ? '#7c3aed' : '#38bdf8', 18, 0.48);
+      });
+      fx.waves.push({
+        x: mx,
+        y: my,
+        radius: 10,
+        maxRadius: compact ? 42 : 76,
+        color: '#9333ea',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+    } else if (skId === 'chaos_tribulation') {
+      // 混沌天劫雷（雷法终极绝学）: 6 towering violet-gold Chaos Sky Lightning Pillars + double shockwaves!
+      const offsets = [-46, -28, -10, 10, 28, 46];
+      offsets.forEach((ox, idx) => {
+        spawnBolt(mx + ox, 0, mx + ox * 0.55, my + 16, idx % 2 === 0 ? '#7c3aed' : '#eab308', 24, 0.55);
+      });
+      fx.waves.push({
+        x: mx,
+        y: my,
+        radius: 12,
+        maxRadius: compact ? 52 : 96,
+        color: '#a855f7',
+        life: 0.52,
+        maxLife: 0.52,
+      });
+      fx.killCuts.push({ y: my - 6, color: '#a855f7', life: 0.42, maxLife: 0.42 });
+    } else if (skId === 'zhuxian_sword') {
+      // 诛仙剑阵（剑道终极绝学）: 18 giant Crimson-Gold Immortal-Slaying Swords + massive shockwave + ink cut!
+      for (let i = 0; i < 18; i++) {
+        fx.projectiles.push({
+          x: mx - 135 + Math.random() * 210,
+          y: -18 - Math.random() * 64,
+          tx: mx + (Math.random() - 0.5) * 60,
+          ty: my + (Math.random() - 0.5) * 28,
+          progress: 0,
+          speed: 3.1 + Math.random() * 1.6,
+          arcHeight: 0,
+          color: i % 3 === 0 ? '#b91c1c' : i % 3 === 1 ? '#eab308' : '#dc2626',
+          trail: [],
+          isSkySword: true,
+          kind: 'sword',
+        });
+      }
+      fx.waves.push({
+        x: mx,
+        y: my,
+        radius: 12,
+        maxRadius: compact ? 52 : 94,
+        color: '#dc2626',
+        life: 0.5,
+        maxLife: 0.5,
+      });
+      fx.killCuts.push({ y: my, color: '#dc2626', life: 0.44, maxLife: 0.44 });
+    } else if (skId === 'wanjian') {
+      // 万剑归宗: 12 Celestial Golden-Crimson Swords raining diagonally from the sky!
+      for (let i = 0; i < 12; i++) {
+        fx.projectiles.push({
+          x: mx - 105 + Math.random() * 155,
+          y: -15 - Math.random() * 48,
+          tx: mx + (Math.random() - 0.5) * 44,
+          ty: my + (Math.random() - 0.5) * 24,
+          progress: 0,
+          speed: 3.3 + Math.random() * 1.5,
+          arcHeight: 0,
+          color: i % 2 === 0 ? '#dc2626' : '#f59e0b',
+          trail: [],
+          isSkySword: true,
+          kind: 'sword',
+        });
+      }
+    } else if (skId === 'armor_break') {
+      // 御剑破甲: Pure close-range melee X-Cross shatter slash (hero dashed in — NO ranged projectile!)
+      fx.slashes.push({
+        x: mx,
+        y: my,
+        angle: -0.78,
+        radius: compact ? 26 : 48,
+        color: '#dc2626',
+        life: 0.36,
+        maxLife: 0.36,
+      });
+      fx.slashes.push({
+        x: mx,
+        y: my,
+        angle: 0.78,
+        radius: compact ? 26 : 48,
+        color: '#f59e0b',
+        life: 0.36,
+        maxLife: 0.36,
+      });
+    } else if (skId === 'qinglian') {
+      // 青莲剑诀: 3 emerald-jade Lotus Flying Swords fanning out in upper/mid/lower lotus arcs!
+      const arcs = [-36, 0, 34];
+      arcs.forEach((arc, i) => {
+        fx.projectiles.push({
+          x: px + 20,
+          y: py - 8 + (i - 1) * 10,
+          tx: mx,
+          ty: my + (i - 1) * 8,
+          progress: 0,
+          speed: 4.3 + i * 0.25,
+          arcHeight: arc,
+          color: '#10b981',
+          trail: [],
+          kind: 'sword',
+        });
+      });
     } else {
-      const count = battleEvent.skillId === 'qinglian' ? 3 : battleEvent.isDouble ? 2 : 1;
+      // Normal ranged Sword Qi / Manual Slash: Flying Swords tinted by equipped sword rarity!
+      const swRarity = curState.equipped.sword?.rarity ?? 'common';
+      const swColor =
+        swRarity === 'immortal'
+          ? '#eab308'
+          : swRarity === 'mystic'
+            ? '#7c3aed'
+            : swRarity === 'spirit'
+              ? '#10b981'
+              : '#2e6f5e';
+      const count = battleEvent.isDouble ? 2 : 1;
       for (let i = 0; i < count; i++) {
         fx.projectiles.push({
-          x: px + 18,
+          x: px + 20,
           y: py - 6 + (i - (count - 1) / 2) * 14,
           tx: mx,
-          ty: my + (Math.random() - 0.5) * 12,
+          ty: my + (Math.random() - 0.5) * 10,
           progress: 0,
-          speed: 4.5 + i * 0.4,
-          arcHeight: (i % 2 === 0 ? -1 : 1) * (20 + Math.random() * 18),
-          color: battleEvent.isCrit ? '#d97706' : '#2e6f5e',
+          speed: 4.6 + i * 0.4,
+          arcHeight: (i % 2 === 0 ? -1 : 1) * (18 + Math.random() * 14),
+          color: battleEvent.isCrit ? '#f59e0b' : swColor,
           trail: [],
+          kind: 'sword',
         });
       }
     }
 
-    // 2. Diagonal Slash Arc on monster
-    fx.slashes.push({
-      x: mx,
-      y: my,
-      angle: -0.6 + (Math.random() - 0.5) * 0.8,
-      radius: compact ? 22 : 38,
-      color: battleEvent.isCrit ? '#f59e0b' : '#3d8b76',
-      life: 0.28,
-      maxLife: 0.28,
-    });
+    // 2. Impact Slash Arcs (only for Sword / Melee attacks — Thunder uses pure electric bursts!)
+    if (!isThunderSkill && skId !== 'armor_break') {
+      fx.slashes.push({
+        x: mx,
+        y: my,
+        angle: -0.65 + (Math.random() - 0.5) * 0.5,
+        radius: compact ? 22 : 38,
+        color: skId === 'qinglian' ? '#10b981' : battleEvent.isCrit ? '#f59e0b' : '#3d8b76',
+        life: 0.3,
+        maxLife: 0.3,
+      });
+      if (battleEvent.isCrit || battleEvent.isDouble || skId === 'wanjian') {
+        fx.slashes.push({
+          x: mx,
+          y: my,
+          angle: 0.72 + (Math.random() - 0.5) * 0.35,
+          radius: compact ? 24 : 44,
+          color: skId === 'wanjian' ? '#dc2626' : '#d97706',
+          life: 0.32,
+          maxLife: 0.32,
+        });
+      }
+    }
 
-    // Expanding Shockwave Ring for juicy impact!
+    // Expanding Shockwave Ring matched to element!
     fx.waves.push({
       x: mx,
       y: my,
       radius: 6,
       maxRadius: battleEvent.isCrit || battleEvent.killed ? (compact ? 36 : 62) : compact ? 22 : 38,
-      color: battleEvent.isCrit ? '#f59e0b' : '#3d8b76',
+      color: isThunderSkill ? '#a855f7' : battleEvent.isCrit ? '#f59e0b' : '#3d8b76',
       life: 0.36,
       maxLife: 0.36,
     });
 
-    // 3. Multi-forked Sky Lightning on Crit / Thunder / Lightning Affix
-    if (battleEvent.isCrit || battleEvent.skillId === 'thunder' || battleEvent.lightningProc) {
-      const pts: { x: number; y: number }[] = [{ x: mx + (Math.random() - 0.5) * 20, y: 0 }];
-      const steps = 6;
-      for (let i = 1; i < steps; i++) {
-        pts.push({
-          x: mx + (Math.random() - 0.5) * 26,
-          y: (my / steps) * i,
-        });
-      }
-      pts.push({ x: mx, y: my + 8 });
-      fx.bolts.push({
-        points: pts,
-        color: battleEvent.lightningProc ? '#a855f7' : '#c084fc',
-        life: 0.34,
-        maxLife: 0.34,
-      });
+    // 3. Bonus Sky Lightning ONLY on explicit Lightning Proc / Thunder-Sword Combo (never random on plain sword crits!)
+    if (!isThunderSkill && battleEvent.lightningProc) {
+      spawnBolt(mx + (Math.random() - 0.5) * 18, 0, mx, my + 8, '#a855f7', 24, 0.36);
     }
 
     // 4. Ink & Spark Particles
@@ -760,8 +1071,15 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
     let lastTime = performance.now();
 
     const render = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      // Hit-stop micro freeze on dramatic kills for punchy impact!
+      const rawDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
+      const fx = fxRef.current;
+      let dt = rawDt;
+      if (fx.hitStop > 0) {
+        fx.hitStop = Math.max(0, fx.hitStop - rawDt);
+        dt = rawDt * 0.12;
+      }
       const t = now / 1000;
 
       const dpr = window.devicePixelRatio || 1;
@@ -775,13 +1093,20 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
       const state = useGameStore.getState();
       const inBurst = state.burstTimer > 0;
       const specialBoss = state.isBossFight || state.isTowerFight;
-      const fx = fxRef.current;
 
-      // Decay camera shake, hitFlash, lunge
-      fx.shake = Math.max(0, fx.shake - dt * 28);
+      // Decay camera shake, hitFlash, lunges, dash, combo
+      fx.shake = Math.max(0, fx.shake - rawDt * 28);
       fx.hitFlash = Math.max(0, fx.hitFlash - dt);
       fx.playerHitFlash = Math.max(0, fx.playerHitFlash - dt);
       fx.lunge = Math.max(0, fx.lunge - dt * 5);
+      fx.dashX = fx.dashX * Math.max(0, 1 - dt * 11);
+      if (Math.abs(fx.dashX) < 0.8) fx.dashX = 0;
+      fx.enemyLunge = Math.max(0, fx.enemyLunge - dt * 4.5);
+      fx.petLunge = Math.max(0, fx.petLunge - dt * 4.2);
+      if (fx.comboTimer > 0) {
+        fx.comboTimer = Math.max(0, fx.comboTimer - rawDt);
+        if (fx.comboTimer === 0) fx.combo = 0;
+      }
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -790,23 +1115,16 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
         ctx.translate((Math.random() - 0.5) * fx.shake, (Math.random() - 0.5) * fx.shake);
       }
 
-      // 1. Rice-Paper / Boss / Burst Sky Gradient
+      // 1. Dynamic 5-Biome Secret Ground Sky Gradient
+      const biome = getStageBiome(state.groundId, inBurst, specialBoss);
       const sky = ctx.createLinearGradient(0, 0, 0, h);
-      if (inBurst) {
-        sky.addColorStop(0, '#fef3c7');
-        sky.addColorStop(1, '#f5e6cc');
-      } else if (specialBoss) {
-        sky.addColorStop(0, '#f5e1de');
-        sky.addColorStop(1, '#ece0cf');
-      } else {
-        sky.addColorStop(0, '#f7f3eb');
-        sky.addColorStop(1, '#eae0ce');
-      }
+      sky.addColorStop(0, biome.skyTop);
+      sky.addColorStop(1, biome.skyBot);
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
 
       // 2. Parallax Distant Ink Mountains
-      ctx.fillStyle = 'rgba(120, 113, 102, 0.16)';
+      ctx.fillStyle = biome.mtn1;
       ctx.beginPath();
       ctx.moveTo(0, h);
       for (let x = 0; x <= w; x += 24) {
@@ -817,7 +1135,7 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = 'rgba(74, 69, 61, 0.14)';
+      ctx.fillStyle = biome.mtn2;
       ctx.beginPath();
       ctx.moveTo(0, h);
       for (let x = 0; x <= w; x += 20) {
@@ -828,7 +1146,7 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
       ctx.closePath();
       ctx.fill();
 
-      // 3. Ambient Floating Qi Motes & Drifting Ink-Blossom Petals
+      // 3. Ambient Floating Qi Motes & Drifting Biome Particles
       fx.ambient.forEach((m) => {
         m.x = (m.x + m.s * dt * 0.35) % 1;
         const ax = m.x * w;
@@ -837,18 +1155,53 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
         if (m.isPetal) {
           ctx.translate(ax, ay);
           ctx.rotate(t * 1.4 + m.x * 6);
-          ctx.fillStyle = inBurst ? 'rgba(245, 158, 11, 0.5)' : 'rgba(196, 69, 58, 0.28)';
+          ctx.fillStyle = biome.petal;
           ctx.beginPath();
           ctx.ellipse(0, 0, m.r * 1.8, m.r * 0.8, 0, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          ctx.fillStyle = inBurst ? 'rgba(217, 119, 6, 0.45)' : 'rgba(61, 139, 118, 0.28)';
+          ctx.fillStyle = biome.mote;
           ctx.beginPath();
           ctx.arc(ax, ay, m.r, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
       });
+
+      // 3b. Rotating Daoist Bagua Seals on Ground beneath monster
+      for (let i = fx.seals.length - 1; i >= 0; i--) {
+        const sl = fx.seals[i];
+        sl.life -= dt;
+        if (sl.life <= 0) {
+          fx.seals.splice(i, 1);
+          continue;
+        }
+        const a = Math.min(1, (sl.life / sl.maxLife) * 1.4);
+        ctx.save();
+        ctx.translate(sl.x, sl.y);
+        ctx.scale(1, 0.34);
+        ctx.rotate(t * 2.6);
+        ctx.globalAlpha = a * 0.75;
+        ctx.strokeStyle = sl.color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, sl.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, sl.radius * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Octagram spokes
+        for (let k = 0; k < 8; k++) {
+          const ang = (Math.PI / 4) * k;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * sl.radius * 0.72, Math.sin(ang) * sl.radius * 0.72);
+          ctx.lineTo(Math.cos(ang) * sl.radius, Math.sin(ang) * sl.radius);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       // 4. Draw Loot Light Pillars behind/around monster
       for (let i = fx.beams.length - 1; i >= 0; i--) {
@@ -884,8 +1237,8 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
 
       if (state.activePet) {
         const petImg = getInkSprite(`portraits/pet_${state.activePet}`);
-        const petX = px - (compact ? 30 : 54);
-        const petY = py - (compact ? 6 : 12) + Math.sin(t * 3.4 + 1.1) * (compact ? 3 : 5);
+        const petX = px - (compact ? 30 : 54) + fx.petLunge * (compact ? 14 : 26);
+        const petY = py - (compact ? 6 : 12) + Math.sin(t * 3.4 + 1.1) * (compact ? 3 : 5) - fx.petLunge * 8;
         if (petImg) {
           const r = compact ? 15 : 23;
           ctx.save();
@@ -919,21 +1272,61 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
         }
       }
 
-      const heroX = px + (fx.playerHitFlash > 0 ? Math.sin(fx.playerHitFlash * 35) * 5 : 0);
-      const heroSprite = getInkSprite('hero');
+      const heroX = px + fx.dashX + (fx.playerHitFlash > 0 ? Math.sin(fx.playerHitFlash * 35) * 5 : 0);
+      const heroSprite = getInkSprite(state.cultivatorGender === 'female' ? 'hero_female' : 'hero');
+
+      // Draw fading ink dash-slash afterimages!
+      for (let i = fx.afterimages.length - 1; i >= 0; i--) {
+        const af = fx.afterimages[i];
+        af.life -= dt;
+        if (af.life <= 0) {
+          fx.afterimages.splice(i, 1);
+          continue;
+        }
+        if (heroSprite) {
+          const sprSize = compact ? 58 : 108;
+          ctx.save();
+          ctx.translate(af.x, af.y);
+          ctx.globalAlpha = (af.life / af.maxLife) * 0.34;
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.drawImage(heroSprite, -sprSize / 2, -sprSize / 2 - 4 * scale, sprSize, sprSize);
+          ctx.restore();
+        }
+      }
       if (heroSprite) {
         // Draw realm lotus/halo underneath + AI ink-wash hero sprite with multiply blend!
         ctx.save();
         const hoverY = Math.sin(t * 2.5) * 4 * scale;
         ctx.translate(heroX + fx.lunge * 18 * scale, py + hoverY);
         ctx.rotate(fx.lunge * 0.1);
-        // Subtle realm ground halo
+        // Equipped Robe & Enhancement Aura Glow around Hero!
+        const robeRarity = state.equipped.robe?.rarity ?? 'common';
+        const robeEnh = state.equipped.robe?.enhanceLevel ?? 0;
+        const haloColor =
+          inBurst || robeRarity === 'immortal' || robeEnh >= 8
+            ? 'rgba(234,179,8,0.85)'
+            : robeRarity === 'mystic' || robeEnh >= 5
+              ? 'rgba(124,58,237,0.75)'
+              : robeRarity === 'spirit' || robeEnh >= 1
+                ? 'rgba(16,185,129,0.72)'
+                : 'rgba(46,111,94,0.5)';
+        if (robeRarity !== 'common' || robeEnh >= 3) {
+          const auraR = (compact ? 26 : 48) * (1 + Math.sin(t * 3) * 0.06);
+          const auraGrad = ctx.createRadialGradient(0, -4 * scale, 4, 0, -4 * scale, auraR);
+          auraGrad.addColorStop(0, haloColor.replace(/[\d.]+\)$/, '0.28)'));
+          auraGrad.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = auraGrad;
+          ctx.beginPath();
+          ctx.arc(0, -4 * scale, auraR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Subtle realm & robe ground halo
         ctx.save();
         ctx.translate(0, 26 * scale);
         ctx.scale(1, 0.28);
         ctx.rotate(t * (inBurst ? 2.4 : 0.8));
-        ctx.strokeStyle = inBurst || state.realmId >= 5 ? 'rgba(217,119,6,0.75)' : 'rgba(46,111,94,0.5)';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = haloColor;
+        ctx.lineWidth = robeEnh >= 5 ? 3.2 : 2.5;
         ctx.setLineDash([7, 5]);
         ctx.beginPath();
         ctx.arc(0, 0, 34 * scale, 0, Math.PI * 2);
@@ -970,7 +1363,9 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
         ctx.save();
         const recoil = fx.hitFlash > 0 ? Math.sin(fx.hitFlash * 38) * 8 * scale : 0;
         const bob = Math.sin(t * 3.1 + 1) * 4 * scale;
-        ctx.translate(mx + recoil, my + bob);
+        const monsterX = mx + recoil - fx.enemyLunge * 36 * scale;
+        ctx.translate(monsterX, my + bob - fx.enemyLunge * 6 * scale);
+        ctx.rotate(-fx.enemyLunge * 0.12);
 
         // Epic rotating crimson-gold halo behind Guardian Bosses
         if (specialBoss) {
@@ -1041,12 +1436,51 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
             ctx.lineTo(p.trail[j].x, p.trail[j].y);
             ctx.stroke();
           }
-          // Glowing blade core
+          // Render distinct Spirit Orb OR Ornate Calligraphic Flying Sword!
+          const prevPt = p.trail[p.trail.length - 2];
+          const ang = Math.atan2(cy - prevPt.y, cx - prevPt.x);
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(ang);
           ctx.globalAlpha = 1;
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(cx, cy, p.isSkySword ? 2.5 : 3.2, 0, Math.PI * 2);
-          ctx.fill();
+          if (p.kind === 'orb') {
+            const orbGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, 7);
+            orbGrad.addColorStop(0, '#ffffff');
+            orbGrad.addColorStop(0.55, p.color);
+            orbGrad.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = orbGrad;
+            ctx.beginPath();
+            ctx.arc(0, 0, 7, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Ornate Chinese Flying Sword: tapered blade + fuller + golden crossguard + hilt
+            const bLen = p.isSkySword ? 20 : 24;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(bLen * 0.72, 0);
+            ctx.lineTo(-bLen * 0.2, -3.2);
+            ctx.lineTo(-bLen * 0.25, 0);
+            ctx.lineTo(-bLen * 0.2, 3.2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = p.color;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            // Crossguard & hilt
+            ctx.strokeStyle = '#d97706';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(-bLen * 0.22, -5.5);
+            ctx.lineTo(-bLen * 0.22, 5.5);
+            ctx.stroke();
+            ctx.strokeStyle = '#57534e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-bLen * 0.24, 0);
+            ctx.lineTo(-bLen * 0.46, 0);
+            ctx.stroke();
+          }
+          ctx.restore();
           ctx.restore();
         }
       }
@@ -1112,7 +1546,7 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
         ctx.restore();
       }
 
-      // 8. Forked Sky Lightning Bolts
+      // 8. Multi-Layered Glowing Lightning Bolts
       for (let i = fx.bolts.length - 1; i >= 0; i--) {
         const b = fx.bolts[i];
         b.life -= dt;
@@ -1122,15 +1556,24 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
         }
         const alpha = b.life / b.maxLife;
         ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = b.color;
-        ctx.lineWidth = 6;
         ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
         ctx.beginPath();
         b.points.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+        // Outer electric aura
+        ctx.globalAlpha = alpha * 0.35;
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 11;
         ctx.stroke();
-        ctx.strokeStyle = '#fef9c3';
-        ctx.lineWidth = 2.2;
+        // Mid lightning body
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 4.6;
+        ctx.stroke();
+        // Dazzling white-gold core
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
         ctx.stroke();
         ctx.restore();
       }
@@ -1178,6 +1621,42 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
         ctx.restore();
       }
 
+      // 11. Cinematic Horizontal Ink Kill-Cut Finisher
+      for (let i = fx.killCuts.length - 1; i >= 0; i--) {
+        const kc = fx.killCuts[i];
+        kc.life -= rawDt;
+        if (kc.life <= 0) {
+          fx.killCuts.splice(i, 1);
+          continue;
+        }
+        const a = kc.life / kc.maxLife;
+        ctx.save();
+        ctx.globalAlpha = a * 0.85;
+        const cutGrad = ctx.createLinearGradient(w * 0.25, kc.y, w, kc.y);
+        cutGrad.addColorStop(0, 'rgba(255,255,255,0)');
+        cutGrad.addColorStop(0.55, kc.color);
+        cutGrad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = cutGrad;
+        ctx.fillRect(w * 0.25, kc.y - 3 * a, w * 0.75, 6 * a);
+        ctx.restore();
+      }
+
+      // 12. Live Ink-Seal Combo Counter (Non-compact arena)
+      if (!compact && fx.combo >= 3) {
+        const comboLocale = state.locale ?? 'zh';
+        const isHot = fx.combo >= 15;
+        ctx.save();
+        ctx.font = `bold ${isHot ? 15 : 13}px "Songti SC", serif`;
+        ctx.textAlign = 'left';
+        const label = comboLocale === 'zh' ? `连击 ×${fx.combo}` : `COMBO ×${fx.combo}`;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(251, 249, 245, 0.92)';
+        ctx.strokeText(label, 14, h - 12);
+        ctx.fillStyle = isHot ? '#b91c1c' : '#b45309';
+        ctx.fillText(label, 14, h - 12);
+        ctx.restore();
+      }
+
       ctx.restore();
       rafId = requestAnimationFrame(render);
     };
@@ -1195,11 +1674,13 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
       onClick={handleCanvasClick}
       title="点击战场可施展「弹指剑气」加速斩妖并积攒剑意！"
       className={`relative w-full overflow-hidden rounded-xl border cursor-crosshair select-none app-no-drag transition-colors ${
-        burstTimer > 0
-          ? 'border-gold-500 shadow-md'
-          : isSpecialBoss
-            ? 'border-cinnabar-500'
-            : 'border-paper-300/90'
+        isTreasureGoblin
+          ? 'border-gold-500 ring-2 ring-gold-500/60 shadow-lg'
+          : burstTimer > 0
+            ? 'border-gold-500 shadow-md'
+            : isSpecialBoss
+              ? 'border-cinnabar-500'
+              : 'border-paper-300/90'
       } ${compact ? 'h-[80px]' : 'h-44'}`}
     >
       <canvas ref={canvasRef} className="w-full h-full block" />
@@ -1232,6 +1713,11 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
               {(state.locale ?? 'zh') === 'zh' ? '人剑合一' : 'Burst'} {Math.ceil(burstTimer)}s
             </span>
           )}
+          {isTreasureGoblin && (
+            <span className="px-1.5 py-0.5 rounded bg-gold-600 text-paper-50 font-serif text-[10px] font-bold animate-bounce shadow-xs">
+              💰 {(state.locale ?? 'zh') === 'zh' ? '狂点爆宝' : 'CLICK!'} {Math.ceil(goblinTimer)}s
+            </span>
+          )}
           {isSpecialBoss && (
             <span className="px-1.5 py-0.5 rounded bg-cinnabar-600 text-paper-50 font-mono text-[10px] font-bold">
               {(state.locale ?? 'zh') === 'zh' ? '限时' : 'Time'} {Math.ceil(bossTimer)}s
@@ -1239,7 +1725,7 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
           )}
           <span
             className={`font-serif font-bold truncate max-w-[110px] ${
-              isSpecialBoss ? 'text-cinnabar-600' : 'text-ink-900'
+              isTreasureGoblin ? 'text-gold-600' : isSpecialBoss ? 'text-cinnabar-600' : 'text-ink-900'
             }`}
           >
             {(state.locale ?? 'zh') === 'zh'

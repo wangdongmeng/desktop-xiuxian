@@ -5,6 +5,7 @@ import {
   BuildingId,
   CraftType,
   DaoPathDef,
+  DestinyDef,
   EncounterEvent,
   EquipSlot,
   ExploreRoute,
@@ -15,7 +16,9 @@ import {
   Rarity,
   RealmDef,
   SecretGround,
+  SkillComboDef,
   SkillDef,
+  SkillId,
   SlackingMode,
   SynergyInfo,
 } from './types';
@@ -80,11 +83,66 @@ export const SLACKING_META: Record<
 };
 
 export const DAO_PATHS: DaoPathDef[] = [
-  { id: 'sword', name: '太虚剑修', tag: '高爆输出', desc: '御剑攻击 +30%，会心一击 +8%，专克妖王。' },
-  { id: 'alchemy', name: '丹鼎丹修', tag: '续航炼丹', desc: '炼制回春/破境丹产出翻倍，战斗中持续自动回血。' },
-  { id: 'beast', name: '万灵御兽', tag: '灵宠翻倍', desc: '随行灵宠的所有属性加成翻倍生效！' },
-  { id: 'body', name: '金刚体修', tag: '厚血反伤', desc: '最大气血 +60%，遭妖兽攻击时反弹 35% 伤害。' },
-  { id: 'slacking', name: '摸鱼大道', tag: '招牌隐藏', desc: '所有摸鱼状态收益 +55%，奇遇更频，躺着飞升！' },
+  {
+    id: 'sword',
+    name: '太虚剑修',
+    tag: '高爆输出',
+    desc: '御剑攻击 +30%，会心一击 +8%，专克妖王。',
+    synergyTip: '推荐搭配：剑道系神通树 + 连斩/诛魔词条 + 青丘灵狐',
+    milestones: [
+      { lv: 3, title: '剑意凛然', desc: '所有剑道神通冷却 -18%，普攻御剑伤害 +25%' },
+      { lv: 6, title: '人剑合一', desc: '「人剑合一」爆发持续时间延长至 15 秒' },
+      { lv: 9, title: '万剑朝宗', desc: '每释放 3 次主动神通，免费追加一道 220% 剑雨追击！' },
+    ],
+  },
+  {
+    id: 'alchemy',
+    name: '丹鼎丹修',
+    tag: '续航炼丹',
+    desc: '炼制回春/破境丹产出翻倍，战斗中持续自动回血。',
+    synergyTip: '推荐搭配：灵药田+炼丹房共鸣 + 玄门系神通 + 太初金龙',
+    milestones: [
+      { lv: 3, title: '药威护体', desc: '吞服回春丹后触发 8 秒【药威】，御剑攻击 +30%' },
+      { lv: 6, title: '以丹养剑', desc: '背包每存有 10 颗丹药，永久提供 +2% 攻击（上限 +60%）' },
+      { lv: 9, title: '九转丹劫', desc: '炼丹 25% 概率额外顿悟大额修为，丹道通天！' },
+    ],
+  },
+  {
+    id: 'beast',
+    name: '万灵御兽',
+    tag: '灵宠翻倍',
+    desc: '随行灵宠的所有属性加成翻倍生效！',
+    synergyTip: '推荐搭配：契约全部 4 只神兽 + 灵泉池×灵兽园共鸣',
+    milestones: [
+      { lv: 3, title: '兽魂协同', desc: '上阵灵宠激发兽魂之力，普攻与神通额外附带 +20% 灵兽伤' },
+      { lv: 6, title: '百兽朝凰', desc: '已契约但未上阵的灵宠，也永久生效 40% 属性加成！' },
+      { lv: 9, title: '神兽降世', desc: '攻击 20% 概率触发神兽狂暴合击，额外造成 +120% 真实伤害！' },
+    ],
+  },
+  {
+    id: 'body',
+    name: '金刚体修',
+    tag: '厚血反伤',
+    desc: '最大气血 +60%，遭妖兽攻击时反弹 35% 伤害。',
+    synergyTip: '推荐搭配：仙衣裁缝坊强化法衣(+10)堆气血 + 玄水灵龟',
+    milestones: [
+      { lv: 3, title: '不灭金身', desc: '受击反伤由 35% 飙升至 65%，以伤换命硬撼妖王' },
+      { lv: 6, title: '气血化剑', desc: '将最大气血的 1.5% 直接转化为额外御剑攻击力！' },
+      { lv: 9, title: '浴血狂战', desc: '气血低于 60% 时攻击附带 12% 吸血，越残越猛！' },
+    ],
+  },
+  {
+    id: 'slacking',
+    name: '摸鱼大道',
+    tag: '招牌隐藏',
+    desc: '所有摸鱼状态收益 +55%，奇遇更频，躺着飞升！',
+    synergyTip: '推荐搭配：雷动聚财组合 + 聚宝词条 + 闭关番茄钟',
+    milestones: [
+      { lv: 3, title: '气运摸鱼', desc: '云游黑市出现率翻倍，奇遇触发更快' },
+      { lv: 6, title: '财大气粗', desc: '每持有 500 灵石提供 +3% 攻击力（上限 +80%！拿钱砸妖王）' },
+      { lv: 9, title: '躺平飞升', desc: '闭关番茄钟奖励 ×1.5 倍，离线收益 100% 全额结算！' },
+    ],
+  },
 ];
 
 export const FISH_CODEX: FishItem[] = [
@@ -229,50 +287,252 @@ export const SECRET_GROUNDS: SecretGround[] = STAGE_SPECS.map((sp, idx) => {
 });
 
 export const SKILLS: SkillDef[] = [
+  // ⚔️ 剑道系：单体爆发 · 攻坚妖王/锁妖塔（CD 随威力递进：5.5s -> 9.5s -> 17s -> 28s）
   {
     id: 'qinglian',
     name: '青莲剑诀',
     desc: '凝聚三道青莲剑气直斩妖邪，造成 250% 攻击伤害。',
-    cooldownSec: 6,
+    branch: 'sword',
+    tier: 1,
+    roleTag: '剑道基础',
+    cooldownSec: 5.5,
     unlockCost: 0,
     minRealmId: 0,
     dmgMult: 2.5,
     color: 'jade',
   },
   {
-    id: 'thunder',
-    name: '紫霄神雷',
-    desc: '引动九天紫雷轰击目标，必定会心并造成 360% 攻击伤害。',
-    cooldownSec: 10,
-    unlockCost: 90,
+    id: 'armor_break',
+    name: '御剑破甲',
+    desc: '近身瞬步斩击造成 290% 伤害，附加 6 秒【破甲】（目标受伤害 +35%）。',
+    branch: 'sword',
+    tier: 2,
+    prereq: 'qinglian',
+    roleTag: '近战破防',
+    cooldownSec: 9.5,
+    unlockCost: 110,
     minRealmId: 1,
-    dmgMult: 3.6,
-    guaranteedCrit: true,
-    color: 'purple',
-  },
-  {
-    id: 'spirit_surge',
-    name: '小周天吐纳',
-    desc: '瞬间运转周天经脉，直接汲取相当于 15 秒的吐纳修为。',
-    cooldownSec: 14,
-    unlockCost: 140,
-    minRealmId: 2,
-    dmgMult: 0,
-    qiBurstSec: 15,
-    color: 'gold',
+    dmgMult: 2.9,
+    appliesArmorBreak: true,
+    color: 'cinnabar',
   },
   {
     id: 'wanjian',
     name: '万剑归宗',
-    desc: '召唤满天剑雨齐落，造成 520% 毁灭伤害（攻克妖王利器）。',
-    cooldownSec: 16,
-    unlockCost: 360,
+    desc: '召唤满天剑雨齐落，造成 540% 必暴毁灭伤害（攻坚妖王利器）。',
+    branch: 'sword',
+    tier: 3,
+    prereq: 'armor_break',
+    roleTag: '剑雨爆发',
+    cooldownSec: 17,
+    unlockCost: 340,
     minRealmId: 3,
-    dmgMult: 5.2,
+    dmgMult: 5.4,
     guaranteedCrit: true,
     color: 'cinnabar',
   },
+  {
+    id: 'zhuxian_sword',
+    name: '诛仙剑阵',
+    desc: '【剑道终极绝学】展开诛仙四剑阵，18 柄仙剑贯天斩下造成 920% 必暴灭世伤并附加破甲！',
+    branch: 'sword',
+    tier: 4,
+    isUltimate: true,
+    prereq: 'wanjian',
+    roleTag: '终极绝学',
+    cooldownSec: 28,
+    unlockCost: 980,
+    minRealmId: 5,
+    dmgMult: 9.2,
+    guaranteedCrit: true,
+    appliesArmorBreak: true,
+    color: 'cinnabar',
+  },
+
+  // ⚡ 雷法系：刷本清怪 · 高频暴击/刷宝（CD 递进：3.5s -> 10s -> 16s -> 30s）
+  {
+    id: 'palm_thunder',
+    name: '掌心雷',
+    desc: '3.5 秒极短冷却高频电弧轰击，造成 195% 雷伤，刷副本清小怪利器！',
+    branch: 'thunder',
+    tier: 1,
+    roleTag: '刷本高频',
+    cooldownSec: 3.5,
+    unlockCost: 45,
+    minRealmId: 0,
+    dmgMult: 1.95,
+    color: 'purple',
+  },
+  {
+    id: 'thunder',
+    name: '紫霄神雷',
+    desc: '引动九天紫雷必暴轰击（370% 伤害），并附加 6 秒【感电】引雷标记。',
+    branch: 'thunder',
+    tier: 2,
+    prereq: 'palm_thunder',
+    roleTag: '必暴感电',
+    cooldownSec: 10,
+    unlockCost: 90,
+    minRealmId: 1,
+    dmgMult: 3.7,
+    guaranteedCrit: true,
+    appliesShock: true,
+    color: 'purple',
+  },
+  {
+    id: 'thunder_prison',
+    name: '九天雷狱',
+    desc: '四道雷柱合围造成 460% 必暴伤害，以此技斩杀秘境小怪灵石与修为 +60%！',
+    branch: 'thunder',
+    tier: 3,
+    prereq: 'thunder',
+    roleTag: '刷本神技',
+    cooldownSec: 16,
+    unlockCost: 260,
+    minRealmId: 2,
+    dmgMult: 4.6,
+    guaranteedCrit: true,
+    farmBonus: true,
+    color: 'purple',
+  },
+  {
+    id: 'chaos_tribulation',
+    name: '混沌天劫雷',
+    desc: '【雷法终极绝学】召引六重混沌紫金天劫轰杀，造成 880% 必暴雷伤，击杀小怪灵石翻倍并必附加感电！',
+    branch: 'thunder',
+    tier: 4,
+    isUltimate: true,
+    prereq: 'thunder_prison',
+    roleTag: '终极绝学',
+    cooldownSec: 30,
+    unlockCost: 920,
+    minRealmId: 5,
+    dmgMult: 8.8,
+    guaranteedCrit: true,
+    appliesShock: true,
+    farmBonus: true,
+    color: 'purple',
+  },
+
+  // ☯️ 玄门系：挂机续航 · 摸鱼养成（CD 递进：10s -> 14s -> 20s -> 32s）
+  {
+    id: 'rejuvenate',
+    name: '青木回春术',
+    desc: '引草木生机瞬间回复 28% 最大气血，挂机省丹防翻车。',
+    branch: 'mystic',
+    tier: 1,
+    roleTag: '续航回血',
+    cooldownSec: 10,
+    unlockCost: 50,
+    minRealmId: 0,
+    dmgMult: 0,
+    healPct: 0.28,
+    color: 'jade',
+  },
+  {
+    id: 'spirit_surge',
+    name: '小周天吐纳',
+    desc: '瞬间运转周天经脉，直接汲取相当于 18 秒的吐纳修为。',
+    branch: 'mystic',
+    tier: 2,
+    prereq: 'rejuvenate',
+    roleTag: '极速修炼',
+    cooldownSec: 14,
+    unlockCost: 140,
+    minRealmId: 1,
+    dmgMult: 0,
+    qiBurstSec: 18,
+    color: 'gold',
+  },
+  {
+    id: 'taiji_array',
+    name: '太极乾坤阵',
+    desc: '展开乾坤法阵：10 秒内全伤害 +35%，并立即缩减其他神通 3 秒冷却！',
+    branch: 'mystic',
+    tier: 3,
+    prereq: 'spirit_surge',
+    roleTag: '全能增益',
+    cooldownSec: 20,
+    unlockCost: 300,
+    minRealmId: 3,
+    dmgMult: 0,
+    buffDurationSec: 10,
+    color: 'gold',
+  },
+  {
+    id: 'hongmeng_edict',
+    name: '鸿蒙仙帝诀',
+    desc: '【玄门终极绝学】瞬回 55% 气血 + 汲取 40 秒海量修为 + 立即满剑意(100%) + 12 秒乾坤增伤！',
+    branch: 'mystic',
+    tier: 4,
+    isUltimate: true,
+    prereq: 'taiji_array',
+    roleTag: '终极绝学',
+    cooldownSec: 32,
+    unlockCost: 1050,
+    minRealmId: 5,
+    dmgMult: 0,
+    healPct: 0.55,
+    qiBurstSec: 40,
+    buffDurationSec: 12,
+    color: 'gold',
+  },
 ];
+
+export const SKILL_COMBOS: SkillComboDef[] = [
+  {
+    id: 'thunder_sword',
+    name: '雷剑合鸣',
+    triggerName: '天雷御剑斩',
+    requires: ['thunder', 'qinglian'],
+    altRequires: ['thunder', 'wanjian'],
+    tag: '爆发连招',
+    desc: '【紫霄神雷】挂感电后接【青莲剑诀/万剑归宗】，追加 +80% 雷剑真伤并引落紫霄闪电！',
+  },
+  {
+    id: 'break_wanjian',
+    name: '破甲诛仙',
+    triggerName: '一剑破万法',
+    requires: ['armor_break', 'wanjian'],
+    altRequires: ['armor_break', 'zhuxian_sword'],
+    tag: '秒杀妖王',
+    desc: '【御剑破甲】后接【万剑归宗/诛仙剑阵】，触发终极合击，伤害额外 ×1.5 倍！',
+  },
+  {
+    id: 'thunder_farm',
+    name: '雷动聚财',
+    triggerName: '刷本极速流',
+    requires: ['palm_thunder', 'thunder_prison'],
+    altRequires: ['palm_thunder', 'chaos_tribulation'],
+    tag: '刷本专属',
+    desc: '常驻光环：所有雷法冷却 -20%，秘境小怪法宝掉率 +30%！',
+  },
+  {
+    id: 'endless_life',
+    name: '生生不息',
+    triggerName: '道法自然',
+    requires: ['rejuvenate', 'spirit_surge'],
+    altRequires: ['rejuvenate', 'hongmeng_edict'],
+    tag: '摸鱼续航',
+    desc: '施放【小周天吐纳】时同步回复 15% 气血并额外增加 +18% 剑意！',
+  },
+  {
+    id: 'ultimate_cataclysm',
+    name: '天雷诛仙',
+    triggerName: '混沌诛仙灭世劫',
+    requires: ['zhuxian_sword', 'chaos_tribulation'],
+    tag: '双终极合击',
+    desc: '同时上阵双终极绝学：施放任意终极技额外追加 +65% 灭世真伤，剑雷齐轰！',
+  },
+];
+
+export function getActiveSkillCombos(equipped: SkillId[]): SkillComboDef[] {
+  return SKILL_COMBOS.filter((c) => {
+    const hasMain = c.requires.every((id) => equipped.includes(id));
+    const hasAlt = c.altRequires ? c.altRequires.every((id) => equipped.includes(id)) : false;
+    return hasMain || hasAlt;
+  });
+}
 
 export const CRAFT_META: Record<CraftType, { name: string; title: string; desc: string; intervalSec: number }> = {
   fishing: { name: '灵溪垂钓', title: '垂钓', desc: '每 5 秒钓得灵石，有几率钓起沉底奇珍。', intervalSec: 5 },
@@ -356,10 +616,26 @@ export const RARITY_META: Record<
   immortal: { label: '仙品', colorClass: 'text-gold-600', bgClass: 'bg-gold-100/90', borderClass: 'border-gold-500/60', mult: 4.5, sellPrice: 145 },
 };
 
+export const ALL_EQUIP_SLOTS: EquipSlot[] = [
+  'crown',
+  'sword',
+  'necklace',
+  'talisman',
+  'robe',
+  'bracer',
+  'pants',
+  'ring',
+];
+
 export const SLOT_LABEL: Record<EquipSlot, string> = {
+  crown: '道冠',
   sword: '飞剑',
+  necklace: '项链',
   talisman: '玉符',
   robe: '道袍',
+  bracer: '护腕',
+  pants: '下装',
+  ring: '灵戒',
 };
 
 const PREFIXES: Record<Rarity, string[]> = {
@@ -370,12 +646,17 @@ const PREFIXES: Record<Rarity, string[]> = {
 };
 
 const SLOT_NOUNS: Record<EquipSlot, string[]> = {
+  crown: ['玉冠', '莲冠', '紫金冠', '仙簪'],
   sword: ['飞剑', '灵刃', '青锋', '剑匣'],
+  necklace: ['灵珠链', '星辰佩', '天珠链', '乾坤链'],
   talisman: ['灵符', '玉佩', '镇魂印', '八卦镜'],
   robe: ['道袍', '云裳', '鹤氅', '法衣'],
+  bracer: ['护腕', '玄铁臂', '灵纹袖', '金刚腕'],
+  pants: ['道裤', '流云裳', '踏星履', '云纹靴'],
+  ring: ['灵戒', '须弥戒', '乾坤戒', '仙印戒'],
 };
 
-const AFFIX_POOL: ArtifactAffix[] = [
+export const AFFIX_POOL: ArtifactAffix[] = [
   { id: 'lightning_proc', name: '引雷', desc: '攻击 22% 概率额外降下紫霄雷击(+65%伤)' },
   { id: 'double_strike', name: '连斩', desc: '御剑 25% 概率追加一道飞剑追击' },
   { id: 'qi_siphon', name: '噬灵', desc: '斩妖额外汲取 +30% 修为' },
@@ -383,7 +664,12 @@ const AFFIX_POOL: ArtifactAffix[] = [
   { id: 'boss_slayer', name: '诛魔', desc: '对妖王与锁妖塔魔君伤害 +35%' },
 ];
 
-export function generateArtifact(realmLevel: number, luckLevel: number, minRarity?: Rarity) {
+export function generateArtifact(
+  realmLevel: number,
+  luckLevel: number,
+  minRarity?: Rarity,
+  forcedSlot?: EquipSlot
+) {
   const roll = Math.random() * 100;
   // Make Immortal (仙品) genuinely rare & exciting!
   const immortalRate = Math.min(4.5, 0.4 + luckLevel * 0.25);
@@ -400,32 +686,50 @@ export function generateArtifact(realmLevel: number, luckLevel: number, minRarit
     rarity = minRarity;
   }
 
-  const slots: EquipSlot[] = ['sword', 'talisman', 'robe'];
-  const slot = slots[Math.floor(Math.random() * slots.length)];
+  const slot = forcedSlot ?? ALL_EQUIP_SLOTS[Math.floor(Math.random() * ALL_EQUIP_SLOTS.length)];
 
   const prefixList = PREFIXES[rarity];
   const nounList = SLOT_NOUNS[slot];
   const name = `${prefixList[Math.floor(Math.random() * prefixList.length)]}${nounList[Math.floor(Math.random() * nounList.length)]}`;
 
   const scale = (1 + realmLevel * 0.55) * RARITY_META[rarity].mult;
+  const rMult = RARITY_META[rarity].mult;
   const atkBonus =
     slot === 'sword'
       ? Math.round((8 + Math.random() * 6) * scale)
-      : Math.round((2 + Math.random() * 3) * scale);
+      : slot === 'ring' || slot === 'bracer'
+        ? Math.round((4 + Math.random() * 3.5) * scale)
+        : Math.round((1.5 + Math.random() * 2.5) * scale);
   const qiRateBonus =
-    slot === 'robe'
-      ? Math.round((8 + Math.random() * 8) * RARITY_META[rarity].mult)
-      : Math.round((3 + Math.random() * 5) * RARITY_META[rarity].mult);
+    slot === 'robe' || slot === 'crown'
+      ? Math.round((7 + Math.random() * 7) * rMult)
+      : slot === 'necklace'
+        ? Math.round((5 + Math.random() * 5) * rMult)
+        : Math.round((2 + Math.random() * 3.5) * rMult);
   const critBonus =
-    slot === 'talisman'
-      ? Math.round((4 + Math.random() * 5) * RARITY_META[rarity].mult)
-      : Math.round((1 + Math.random() * 2) * RARITY_META[rarity].mult);
+    slot === 'talisman' || slot === 'necklace'
+      ? Math.round((3.5 + Math.random() * 4.5) * rMult)
+      : slot === 'ring'
+        ? Math.round((2.5 + Math.random() * 3) * rMult)
+        : Math.round((1 + Math.random() * 1.5) * rMult);
+  const defBonus =
+    slot === 'robe' || slot === 'bracer'
+      ? Math.round((9 + Math.random() * 6) * scale)
+      : slot === 'crown' || slot === 'pants' || slot === 'ring'
+        ? Math.round((5 + Math.random() * 4) * scale)
+        : Math.round((1.5 + Math.random() * 2) * scale);
+  const dodgeBonus =
+    slot === 'pants' || slot === 'talisman'
+      ? Math.min(10, Math.max(1, Math.round((1.2 + Math.random() * 1.5) * rMult)))
+      : slot === 'bracer'
+        ? Math.min(6, Math.max(1, Math.round((0.6 + Math.random() * 0.8) * rMult)))
+        : 0;
 
   const shouldRollAffix =
     rarity === 'immortal' || rarity === 'mystic' || (rarity === 'spirit' && Math.random() < 0.4);
   const affix = shouldRollAffix ? AFFIX_POOL[Math.floor(Math.random() * AFFIX_POOL.length)] : undefined;
 
-  const power = Math.round(atkBonus * 2 + qiRateBonus * 3 + critBonus * 5 + (affix ? 45 : 0));
+  const power = Math.round(atkBonus * 2 + defBonus * 1.6 + qiRateBonus * 3 + critBonus * 5 + dodgeBonus * 8 + (affix ? 45 : 0));
 
   return {
     id: `art_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -435,6 +739,8 @@ export function generateArtifact(realmLevel: number, luckLevel: number, minRarit
     atkBonus,
     qiRateBonus,
     critBonus,
+    defBonus,
+    dodgeBonus,
     power,
     affix,
   };
@@ -704,6 +1010,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'first_pet', title: '灵宠相伴', desc: '契约第一只随行灵宠', rewardStones: 120 },
   { id: 'fish_5', title: '宗门钓鱼佬', desc: '点亮 5 种垂钓图鉴', rewardStones: 260 },
   { id: 'sweeper_master', title: '扫地老仙', desc: '觉醒后山扫地僧隐藏传承', rewardStones: 500, rewardPills: 2 },
+  { id: 'focus_1', title: '闭关悟道', desc: '完成 1 次闭关番茄钟专注修炼', rewardStones: 180, rewardPills: 1 },
+  { id: 'enhance_5', title: '巧夺天工', desc: '将任意一件穿戴装备强化至 +5', rewardStones: 320, rewardPills: 1 },
+  { id: 'skill_lv5', title: '神通大成', desc: '将任意一个主动神通修炼至 5 重', rewardStones: 350, rewardPills: 1 },
 ];
 
 export function getTowerMonster(floor: number) {
@@ -863,4 +1172,77 @@ export const ENDINGS = [
   { id: 'beast', title: '御兽成圣', desc: '万灵俯首，携太初神兽共登仙域。' },
   { id: 'body', title: '金刚不灭', desc: '肉身成圣，硬撼九霄神雷而不倒。' },
   { id: 'slacking', title: '摸鱼成道', desc: '不卷不肝，躺着睡着竟也证道成仙！' },
+];
+
+export const DESTINY_TALENTS: DestinyDef[] = [
+  {
+    id: 'triple_sword',
+    name: '万剑连发',
+    tag: '剑雨流',
+    desc: '御剑攻击 35% 概率额外追击一道飞剑（+70% 伤害）',
+    tier: 'legendary',
+  },
+  {
+    id: 'crit_thunder',
+    name: '九霄引雷诀',
+    tag: '雷法流',
+    desc: '每次会心一击必引落紫霄神雷，追加 +55% 雷劫伤害',
+    tier: 'legendary',
+  },
+  {
+    id: 'blood_sword',
+    name: '嗜血剑意',
+    tag: '吸血续航',
+    desc: '每次攻击汲取 6% 造成伤害转为自身气血，越战越勇',
+    tier: 'rare',
+  },
+  {
+    id: 'golden_rain',
+    name: '天降横财',
+    tag: '爆财流',
+    desc: '斩杀妖兽 25% 概率触发灵石雨，本场灵石收益 ×3',
+    tier: 'rare',
+  },
+  {
+    id: 'treasure_hunter',
+    name: '气运之子',
+    tag: '寻宝流',
+    desc: '黄金聚宝灵鼠出现率翻倍，所有法宝掉落几率大幅提升',
+    tier: 'legendary',
+  },
+  {
+    id: 'focus_master',
+    name: '剑心通明',
+    tag: '极速修炼',
+    desc: '吐纳效率永久 +35%，剑意爆发积攒速度 +50%',
+    tier: 'rare',
+  },
+  {
+    id: 'boss_bane',
+    name: '斩魔真君',
+    tag: '妖王克星',
+    desc: '对秘境镇守妖王与锁妖塔魔君造成伤害永久 +45%',
+    tier: 'legendary',
+  },
+  {
+    id: 'immortal_body',
+    name: '混沌金身',
+    tag: '铜墙铁壁',
+    desc: '最大气血永久 +45%，所受妖兽伤害降低 20%',
+    tier: 'rare',
+  },
+  {
+    id: 'fast_cd',
+    name: '瞬发神通',
+    tag: '神通连轰',
+    desc: '所有主动神通冷却时间大幅缩短 30%',
+    tier: 'rare',
+  },
+  {
+    id: 'alchemy_god',
+    name: '丹器双绝',
+    tag: '全能宗师',
+    desc: '御剑攻击 +20%，炼丹额外双倍成丹概率 +25%',
+    tier: 'rare',
+  },
 ];

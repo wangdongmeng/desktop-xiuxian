@@ -6,6 +6,7 @@ let mainWindow = null;
 let tray = null;
 let currentMode = 'full';
 let isQuitting = false;
+let isClickThrough = false;
 let steamClient = null;
 let steamAppId = null;
 
@@ -89,24 +90,60 @@ function isPointVisibleOnAnyDisplay(x, y, width, height) {
   });
 }
 
-function positionBarWindow(win) {
-  const saved = loadWindowState();
+function applyClickThrough(enabled) {
+  isClickThrough = Boolean(enabled) && currentMode === 'bar';
+  if (!mainWindow) return isClickThrough;
+  mainWindow.setIgnoreMouseEvents(isClickThrough, { forward: true });
+  mainWindow.webContents.send('window:click-through-changed', isClickThrough);
+  return isClickThrough;
+}
+
+function positionBarWindow(win, overrideOpts) {
+  const saved = { ...loadWindowState(), ...(overrideOpts || {}) };
+  const scale = [0.85, 1, 1.15].includes(saved.barScale) ? saved.barScale : 1;
+  const anchor = saved.barAnchor || 'bottom';
+  const w = Math.round(BAR_SIZE.width * scale);
+  const h = Math.round(BAR_SIZE.height * scale);
+
+  if (win.webContents) {
+    win.webContents.setZoomFactor(scale);
+  }
+
   if (
+    anchor === 'free' &&
     typeof saved.barX === 'number' &&
     typeof saved.barY === 'number' &&
-    isPointVisibleOnAnyDisplay(saved.barX, saved.barY, BAR_SIZE.width, BAR_SIZE.height)
+    isPointVisibleOnAnyDisplay(saved.barX, saved.barY, w, h)
   ) {
-    win.setBounds({ x: saved.barX, y: saved.barY, width: BAR_SIZE.width, height: BAR_SIZE.height }, true);
+    win.setBounds({ x: saved.barX, y: saved.barY, width: w, height: h }, true);
     return;
   }
-  const display = screen.getPrimaryDisplay();
+
+  const displays = screen.getAllDisplays();
+  const idx = typeof saved.barDisplayIndex === 'number' ? saved.barDisplayIndex : -1;
+  const display = displays[idx] || screen.getPrimaryDisplay();
   const { x, y, width, height } = display.workArea;
-  const barX = Math.round(x + (width - BAR_SIZE.width) / 2);
-  const barY = Math.round(y + height - BAR_SIZE.height - 10);
-  win.setBounds({ x: barX, y: barY, width: BAR_SIZE.width, height: BAR_SIZE.height }, true);
+
+  let barX = Math.round(x + (width - w) / 2);
+  let barY = Math.round(y + height - h - 10);
+
+  if (anchor === 'top') {
+    barY = Math.round(y + 10);
+  } else if (anchor === 'bottom-left') {
+    barX = Math.round(x + 12);
+    barY = Math.round(y + height - h - 10);
+  } else if (anchor === 'bottom-right') {
+    barX = Math.round(x + width - w - 12);
+    barY = Math.round(y + height - h - 10);
+  }
+
+  win.setBounds({ x: barX, y: barY, width: w, height: h }, true);
 }
 
 function positionFullWindow(win) {
+  if (win.webContents) {
+    win.webContents.setZoomFactor(1);
+  }
   const display = screen.getPrimaryDisplay();
   const { x, y, width, height } = display.workArea;
   const fullX = Math.round(x + (width - FULL_SIZE.width) / 2);
@@ -118,12 +155,17 @@ function switchWindowMode(mode) {
   if (!mainWindow) return currentMode;
   currentMode = mode === 'bar' ? 'bar' : 'full';
   if (currentMode === 'bar') {
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    mainWindow.setResizable(false);
     mainWindow.setAlwaysOnTop(true, process.platform === 'darwin' ? 'floating' : 'screen-saver');
     if (process.platform === 'darwin') {
       mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     }
     positionBarWindow(mainWindow);
   } else {
+    applyClickThrough(false);
+    mainWindow.setResizable(true);
+    mainWindow.setMinimumSize(940, 620);
     mainWindow.setAlwaysOnTop(false);
     if (process.platform === 'darwin') {
       mainWindow.setVisibleOnAllWorkspaces(false);
@@ -148,11 +190,18 @@ function createTray() {
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: '显示 / 隐藏（老板键）',
+      label: '显示 / 隐藏（老板键 Cmd/Ctrl+Shift+X）',
       click: () => {
         if (!mainWindow) return;
         if (mainWindow.isVisible()) mainWindow.hide();
         else mainWindow.show();
+      },
+    },
+    {
+      label: '切换幽灵穿透（防误触 Cmd/Ctrl+Shift+T）',
+      click: () => {
+        if (!mainWindow || currentMode !== 'bar') return;
+        applyClickThrough(!isClickThrough);
       },
     },
     { type: 'separator' },
@@ -182,9 +231,11 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: FULL_SIZE.width,
     height: FULL_SIZE.height,
+    minWidth: 940,
+    minHeight: 620,
     transparent: true,
     frame: false,
-    resizable: false,
+    resizable: true,
     hasShadow: false,
     backgroundColor: '#00000000',
     webPreferences: {
@@ -218,8 +269,44 @@ function createWindow() {
 
 ipcMain.handle('window:set-mode', (_event, mode) => switchWindowMode(mode));
 
+ipcMain.handle('window:set-bar-options', (_event, opts) => {
+  const patch = {};
+  if (opts && typeof opts.anchor === 'string') patch.barAnchor = opts.anchor;
+  if (opts && typeof opts.scale === 'number') patch.barScale = opts.scale;
+  if (opts && typeof opts.displayIndex === 'number') patch.barDisplayIndex = opts.displayIndex;
+  saveWindowState(patch);
+  if (mainWindow && currentMode === 'bar') {
+    positionBarWindow(mainWindow, patch);
+  }
+  return true;
+});
+
+ipcMain.handle('window:set-click-through', (_event, enabled) => applyClickThrough(enabled));
+
+ipcMain.handle('window:get-displays', () => {
+  const primaryId = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map((d, index) => ({
+    index,
+    isPrimary: d.id === primaryId,
+    width: d.bounds.width,
+    height: d.bounds.height,
+    label: d.id === primaryId ? `主屏 (${d.bounds.width}×${d.bounds.height})` : `副屏 ${index + 1} (${d.bounds.width}×${d.bounds.height})`,
+  }));
+});
+
 ipcMain.handle('window:minimize', () => {
   mainWindow?.minimize();
+});
+
+ipcMain.handle('window:toggle-maximize', () => {
+  if (!mainWindow || currentMode !== 'full') return false;
+  if (mainWindow.isMaximized()) {
+    mainWindow.unmaximize();
+    return false;
+  } else {
+    mainWindow.maximize();
+    return true;
+  }
 });
 
 ipcMain.handle('window:hide-to-tray', () => {
@@ -320,6 +407,11 @@ app.whenReady().then(() => {
     } else {
       mainWindow.show();
     }
+  });
+
+  globalShortcut.register('CommandOrControl+Shift+T', () => {
+    if (!mainWindow || currentMode !== 'bar') return;
+    applyClickThrough(!isClickThrough);
   });
 
   app.on('activate', () => {

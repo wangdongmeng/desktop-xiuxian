@@ -246,16 +246,33 @@ export function locRarity(rarity: Rarity, zhLabel: string, locale: Locale): stri
   return locale === 'zh' ? zhLabel : RARITY_EN[rarity];
 }
 
-const SLOT_EN = { sword: 'Flying Sword', talisman: 'Talisman', robe: 'Dao Robe' };
-export function locSlot(slot: 'sword' | 'talisman' | 'robe', zhLabel: string, locale: Locale) {
-  return locale === 'zh' ? zhLabel : SLOT_EN[slot];
+const SLOT_EN: Record<string, string> = {
+  crown: 'Crown',
+  sword: 'Flying Sword',
+  necklace: 'Necklace',
+  talisman: 'Talisman',
+  robe: 'Dao Robe',
+  bracer: 'Bracer',
+  pants: 'Greaves',
+  ring: 'Spirit Ring',
+};
+export function locSlot(slot: string, zhLabel: string, locale: Locale) {
+  return locale === 'zh' ? zhLabel : SLOT_EN[slot] ?? zhLabel;
 }
 
 const SKILL_EN: Record<string, { name: string; desc: string }> = {
-  qinglian: { name: 'Azure Lotus', desc: 'Deals 2.6x ATK Sword Qi damage.' },
-  thunder: { name: 'Violet Thunder', desc: 'Strikes for 4.2x ATK guaranteed Crit.' },
+  qinglian: { name: 'Azure Lotus', desc: 'Deals 250% ATK Sword Qi damage.' },
+  armor_break: { name: 'Armor Piercer', desc: 'Melee dash 290% ATK & applies 6s Armor Break (+35% DMG taken).' },
+  wanjian: { name: 'Myriad Swords', desc: 'Summons sword rain for 540% guaranteed Crit.' },
+  zhuxian_sword: { name: 'Immortal-Slaying Array', desc: '[Ultimate] 18 celestial swords deal 920% Crit DMG & Armor Break!' },
+  palm_thunder: { name: 'Palm Thunder', desc: '3.5s rapid CD (195% DMG), ideal for dungeon farming.' },
+  thunder: { name: 'Violet Thunder', desc: 'Strikes for 370% guaranteed Crit & applies 6s Shock.' },
+  thunder_prison: { name: 'Sky Thunder Prison', desc: '460% Crit DMG; kills grant +60% Stones & Qi on normal mobs.' },
+  chaos_tribulation: { name: 'Chaos Tribulation', desc: '[Ultimate] 6 Chaos Thunderbolts deal 880% Crit DMG & double mob Stones!' },
+  rejuvenate: { name: 'Jade Rejuvenate', desc: 'Instantly restores 28% Max HP to save pills.' },
   spirit_surge: { name: 'Qi Circulation', desc: 'Instant 18s cultivation Qi surge.' },
-  wanjian: { name: 'Myriad Swords', desc: 'Summons sword rain for 6.8x ATK.' },
+  taiji_array: { name: 'Taiji Array', desc: '+35% All DMG for 10s & reduces other skill CDs by 3s.' },
+  hongmeng_edict: { name: 'Primordial Edict', desc: '[Ultimate] +55% HP, +40s Qi, 100% Sword Intent & 12s Taiji Buff!' },
 };
 
 export function locSkill(sk: SkillDef, locale: Locale) {

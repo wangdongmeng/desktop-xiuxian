@@ -2,16 +2,20 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
   ACHIEVEMENTS,
+  AFFIX_POOL,
+  ALL_EQUIP_SLOTS,
   BUILDINGS,
   CORE_NPCS,
   CRAFT_META,
   DAO_PATHS,
   DAO_PET_BONDS,
+  DESTINY_TALENTS,
   ENCOUNTERS,
   ENDINGS,
   evaluateCaveGrid,
   FISH_CODEX,
   generateArtifact,
+  getActiveSkillCombos,
   getTowerMonster,
   PET_QUIPS,
   PET_STAGE_NAMES,
@@ -30,17 +34,21 @@ import { soundEngine } from './sound';
 import { steamBridge } from './steam';
 import {
   ArtifactItem,
+  BarAnchor,
+  BarScale,
   BattleEvent,
   BattleLog,
   BuildingId,
   CraftType,
   DaoPathId,
+  DestinyId,
   EncounterEvent,
   EnemyAttackEvent,
   EquipSlot,
   ExploreRoute,
   GameSpeed,
   HealEvent,
+  MerchantOffer,
   MonsterDef,
   NpcState,
   PetId,
@@ -70,9 +78,14 @@ interface GameState {
   swordLevel: number;
   luckLevel: number;
 
-  // Skills
+  // Skills & Skill Tree Loadouts
   unlockedSkills: SkillId[];
+  skillLevels: Record<SkillId, number>;
   skillCooldowns: Record<SkillId, number>;
+  skillLoadouts: [SkillId[], SkillId[]];
+  activeLoadoutIndex: 0 | 1;
+  enemyDebuffs: { armorBreakTimer: number; shockTimer: number };
+  taijiBuffTimer: number;
   autoCastSkills: boolean;
 
   // Side Crafts & Slacking Life (摸鱼生活状态)
@@ -82,6 +95,9 @@ interface GameState {
   slackingMode: SlackingMode;
   cloneSlackingMode: SlackingMode | null;
   daoPath: DaoPathId | null;
+  daoPathLevels: Record<DaoPathId, number>;
+  pillFuryTimer: number;
+  daoCastCounter: number;
   fishCodex: string[];
   sweeperPoints: number;
   petQuip: string | null;
@@ -119,6 +135,8 @@ interface GameState {
   monsterKind: MonsterDef['kind'];
   isBossFight: boolean;
   bossTimer: number;
+  isTreasureGoblin: boolean;
+  goblinTimer: number;
   bossesDefeated: string[];
   lastHitCrit: boolean;
   lastHitDamage: number;
@@ -145,10 +163,38 @@ interface GameState {
   bgmVolume: number;
   sfxVolume: number;
   barOpacity: number;
+  barAnchor: BarAnchor;
+  barScale: BarScale;
+  barDisplayIndex: number;
+  barClickThrough: boolean;
+  daoName: string;
+  cultivatorGender: 'male' | 'female';
   locale: Locale;
   onboardingStep: number;
   fullUnlocked: boolean;
   showUnlockModal: boolean;
+
+  // Pomodoro Focus Retreat (闭关番茄钟)
+  focusActive: boolean;
+  focusDurationMin: number;
+  focusEndsAt: number | null;
+  focusCompletedCount: number;
+  focusReport: {
+    minutes: number;
+    qiGain: number;
+    stoneGain: number;
+    pillGain: number;
+    totalCount: number;
+  } | null;
+
+  // Roguelike Destiny Talents & Wandering Merchant (逆天改命 & 云游黑市)
+  destinies: DestinyId[];
+  pendingDestinyChoices: DestinyId[];
+  merchantOffer: MerchantOffer | null;
+  lastPetPokeAt: number;
+  autoMeltFilter: 'off' | 'common' | 'spirit';
+  maxSingleHit: number;
+  totalPlaySeconds: number;
 
   // Logs & meta
   logs: BattleLog[];
@@ -182,18 +228,24 @@ interface GameState {
   startTowerFight: () => void;
   retreatBoss: () => void;
   unlockSkill: (id: SkillId) => { ok: boolean; msg: string };
+  upgradeSkill: (id: SkillId) => { ok: boolean; msg: string };
   castSkill: (id: SkillId) => boolean;
+  toggleEquipSkill: (id: SkillId) => { ok: boolean; msg: string };
+  switchSkillLoadout: (index: 0 | 1) => void;
   toggleAutoCast: () => void;
   setActiveCraft: (craft: CraftType) => void;
   setSlackingMode: (mode: SlackingMode) => void;
   setCloneSlackingMode: (mode: SlackingMode | null) => void;
   chooseDaoPath: (path: DaoPathId) => { ok: boolean; msg: string };
+  upgradeDaoPath: () => { ok: boolean; msg: string };
   setGameSpeed: (speed: GameSpeed) => void;
   setExploreRoute: (route: ExploreRoute) => void;
   buildInGrid: (cellIndex: number, buildingId: BuildingId) => { ok: boolean; msg: string };
   swapGridCells: (a: number, b: number) => void;
   reincarnate: () => { ok: boolean; msg: string };
-  forgeArtifact: () => { ok: boolean; msg: string };
+  forgeArtifact: (targetSlot?: 'sword' | 'talisman' | 'necklace' | 'ring') => { ok: boolean; msg: string };
+  tailorRobe: (targetSlot?: 'robe' | 'crown' | 'bracer' | 'pants') => { ok: boolean; msg: string };
+  enhanceEquipped: (slot: EquipSlot) => { ok: boolean; msg: string };
   buyOrSelectPet: (id: PetId) => { ok: boolean; msg: string };
   petInteract: (id: PetId, action: 'pat' | 'feed') => { ok: boolean; msg: string };
   evolvePet: (id: PetId, branchId: string) => { ok: boolean; msg: string };
@@ -207,13 +259,24 @@ interface GameState {
   sellByRarity: (maxRarity: 'common' | 'spirit' | 'mystic') => { count: number; gained: number };
   autoEquipBest: () => void;
   meltTrash: () => number;
+  setAutoMeltFilter: (filter: 'off' | 'common' | 'spirit') => void;
+  reforgeAffix: (slot: EquipSlot) => { ok: boolean; msg: string };
   upgradeCave: (type: 'array' | 'sword' | 'luck') => boolean;
-  craftPill: (type: 'break' | 'qi' | 'heal') => boolean;
+  craftPill: (
+    type: 'break' | 'qi' | 'heal',
+    count?: number
+  ) => { ok: boolean; batches: number; output: number; bonusProcs: number };
   useHealPill: () => boolean;
   toggleAutoHeal: () => void;
   toggleMute: () => void;
   setAudioVolumes: (bgm: number, sfx: number) => void;
   setBarOpacity: (opacity: number) => void;
+  setBarAnchor: (anchor: BarAnchor) => void;
+  setBarScale: (scale: BarScale) => void;
+  setBarDisplayIndex: (index: number) => void;
+  setBarClickThrough: (enabled: boolean) => void;
+  setDaoName: (name: string) => void;
+  setCultivatorGender: (gender: 'male' | 'female') => void;
   setLocale: (locale: Locale) => void;
   openUnlockModal: () => void;
   closeUnlockModal: () => void;
@@ -224,6 +287,14 @@ interface GameState {
   dismissAchievement: () => void;
   dismissOfflineReport: () => void;
   dismissDefeatReport: () => void;
+  startFocus: (minutes: number) => void;
+  cancelFocus: () => void;
+  checkFocusComplete: () => void;
+  dismissFocusReport: () => void;
+  chooseDestiny: (id: DestinyId) => { ok: boolean; msg: string };
+  buyMerchantItem: (kind: 'artifact' | 'pill' | 'mat') => { ok: boolean; msg: string };
+  dismissMerchant: () => void;
+  pokePet: () => { ok: boolean; text: string };
   resetSave: () => void;
 }
 
@@ -258,6 +329,68 @@ function makeDefaultNpcs(): Record<string, NpcState> {
   return res;
 }
 
+function rollDestinyChoices(owned: DestinyId[]): DestinyId[] {
+  const pool = DESTINY_TALENTS.map((d) => d.id).filter((id) => !owned.includes(id));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, 3);
+}
+
+function createMerchantOffer(realmId: number, luckLevel: number): MerchantOffer {
+  const artifact = generateArtifact(realmId + 1, luckLevel + 4, 'mystic');
+  const artifactPrice = Math.max(120, Math.round((140 + realmId * 85) * (artifact.rarity === 'immortal' ? 1.8 : 1)));
+  const pillPrice = Math.max(60, 65 + realmId * 15);
+  const matPrice = Math.max(70, 75 + realmId * 20);
+  return {
+    id: `merch_${Date.now()}`,
+    expiresAt: Date.now() + 90_000,
+    artifact,
+    artifactPrice,
+    boughtArtifact: false,
+    pillPrice,
+    boughtPill: false,
+    matPrice,
+    boughtMat: false,
+  };
+}
+
+export function getEquipSetBonus(equipped: Record<EquipSlot, ArtifactItem | null>): {
+  tier: 'none' | 'spirit' | 'mystic' | 'immortal';
+  pieces: number;
+  name: string;
+  atkPct: number;
+  qiPct: number;
+  critBonus: number;
+  dodgeBonus: number;
+} {
+  const items = ALL_EQUIP_SLOTS.map((s) => equipped[s]).filter(Boolean) as ArtifactItem[];
+  const countAtLeast = (minIdx: number) => {
+    const order = ['common', 'spirit', 'mystic', 'immortal'];
+    return items.filter((x) => order.indexOf(x.rarity) >= minIdx).length;
+  };
+  if (countAtLeast(3) >= 8) {
+    return { tier: 'immortal', pieces: 8, name: '鸿蒙仙帝·八件圆满装', atkPct: 45, qiPct: 45, critBonus: 15, dodgeBonus: 10 };
+  }
+  if (countAtLeast(3) >= 4) {
+    return { tier: 'immortal', pieces: 4, name: '九霄仙装·四件共鸣', atkPct: 24, qiPct: 24, critBonus: 8, dodgeBonus: 5 };
+  }
+  if (countAtLeast(2) >= 8) {
+    return { tier: 'mystic', pieces: 8, name: '太虚玄尊·八件圆满装', atkPct: 28, qiPct: 28, critBonus: 10, dodgeBonus: 6 };
+  }
+  if (countAtLeast(2) >= 4) {
+    return { tier: 'mystic', pieces: 4, name: '太虚玄装·四件共鸣', atkPct: 14, qiPct: 14, critBonus: 5, dodgeBonus: 3 };
+  }
+  if (countAtLeast(1) >= 8) {
+    return { tier: 'spirit', pieces: 8, name: '青冥灵尊·八件圆满装', atkPct: 14, qiPct: 14, critBonus: 5, dodgeBonus: 3 };
+  }
+  if (countAtLeast(1) >= 4) {
+    return { tier: 'spirit', pieces: 4, name: '青冥灵装·四件共鸣', atkPct: 7, qiPct: 7, critBonus: 2, dodgeBonus: 1 };
+  }
+  return { tier: 'none', pieces: 0, name: '', atkPct: 0, qiPct: 0, critBonus: 0, dodgeBonus: 0 };
+}
+
 export function computeStats(
   state: Pick<
     GameState,
@@ -278,12 +411,24 @@ export function computeStats(
     | 'storyChainStage'
     | 'reincarnations'
     | 'exploreRoute'
-  >
+  > & {
+    focusActive?: boolean;
+    destinies?: DestinyId[];
+    daoPathLevels?: Record<DaoPathId, number>;
+    pillFuryTimer?: number;
+    healPills?: number;
+    breakPills?: number;
+    ownedPets?: PetId[];
+    stones?: number;
+  }
 ) {
   const realm = REALMS[state.realmId] ?? REALMS[0];
   let equipAtk = 0;
   let equipQiPct = 0;
   let equipCrit = 0;
+  let equipDef = 0;
+  let equipDodge = 0;
+  let armorPowerSum = 0;
   const activeAffixes = new Set<string>();
 
   Object.values(state.equipped).forEach((item) => {
@@ -291,6 +436,11 @@ export function computeStats(
       equipAtk += item.atkBonus;
       equipQiPct += item.qiRateBonus;
       equipCrit += item.critBonus;
+      equipDef += item.defBonus ?? 0;
+      equipDodge += item.dodgeBonus ?? 0;
+      if (item.slot === 'robe' || item.slot === 'crown' || item.slot === 'bracer' || item.slot === 'pants') {
+        armorPowerSum += item.power;
+      }
       if (item.affix) activeAffixes.add(item.affix.id);
     }
   });
@@ -361,43 +511,100 @@ export function computeStats(
   const bodyHpMult = state.daoPath === 'body' ? 1.6 : 1;
   const routeStoneBonus = state.exploreRoute === 'danger' ? 0.6 : 0;
 
+  const equipSetBonus = getEquipSetBonus(state.equipped);
+  const focusQiBonus = state.focusActive ? 0.25 : 0;
+  const hasDest = (id: DestinyId) => (state.destinies ?? []).includes(id);
+  const destQiBonus = hasDest('focus_master') ? 0.35 : 0;
+  const destAtkBonus = hasDest('alchemy_god') ? 0.2 : 0;
+  const destHpMult = hasDest('immortal_body') ? 1.45 : 1;
+
+  // Dao Path Mastery (1..10) + 3/6/9 Milestones!
+  const daoLv = state.daoPath ? state.daoPathLevels?.[state.daoPath] ?? 1 : 0;
+  const daoMasteryPct = daoLv > 1 ? (daoLv - 1) * 0.06 : 0;
+  const alchemyPillFury = state.daoPath === 'alchemy' && daoLv >= 3 && (state.pillFuryTimer ?? 0) > 0 ? 0.3 : 0;
+  const alchemyPillStockAtk =
+    state.daoPath === 'alchemy' && daoLv >= 6
+      ? Math.min(0.6, Math.floor(((state.healPills ?? 0) + (state.breakPills ?? 0)) / 10) * 0.02)
+      : 0;
+  const slackingWealthAtk =
+    state.daoPath === 'slacking' && daoLv >= 6
+      ? Math.min(0.8, Math.floor((state.stones ?? 0) / 500) * 0.03)
+      : 0;
+
+  let benchPetAtkPct = 0;
+  let benchPetQiPct = 0;
+  let benchPetCrit = 0;
+  if (state.daoPath === 'beast' && daoLv >= 6 && Array.isArray(state.ownedPets)) {
+    state.ownedPets.forEach((pid) => {
+      if (pid === state.activePet) return;
+      const pDef = PETS.find((x) => x.id === pid);
+      if (pDef) {
+        benchPetAtkPct += pDef.atkPct * 0.4;
+        benchPetQiPct += pDef.qiPct * 0.4;
+        benchPetCrit += Math.round(pDef.critBonus * 0.4);
+      }
+    });
+  }
+
+  const robeEnhanceLv =
+    (state.equipped.robe?.enhanceLevel ?? 0) +
+    (state.equipped.crown?.enhanceLevel ?? 0) * 0.5 +
+    (state.equipped.bracer?.enhanceLevel ?? 0) * 0.5 +
+    (state.equipped.pants?.enhanceLevel ?? 0) * 0.5;
+  const robeBonusHp = armorPowerSum * 1.45;
+  const robeEnhanceHpMult = 1 + robeEnhanceLv * 0.08;
+  const maxHp = Math.round(
+    (realm.baseHp + robeBonusHp) * robeEnhanceHpMult * destHpMult * (1 + (gridBonus.hpPct + npcHpPct) / 100) * globalMult * bodyHpMult
+  );
+  const bodyHpToAtk = state.daoPath === 'body' && daoLv >= 6 ? Math.round(maxHp * 0.015) : 0;
+
   const qiPerSec = Number(
     (
       (realm.baseQiPerSec + state.arrayLevel * 3.8) *
       (1 +
         (equipQiPct +
+          equipSetBonus.qiPct +
           (pet?.qiPct ?? 0) * petMult +
+          benchPetQiPct +
           (petBranch?.qiPctBonus ?? 0) +
           (activeBond?.qiPct ?? 0) +
           npcQiPct +
           gridBonus.qiPct) /
           100 +
         sleepBonus +
-        fishBonus) *
+        fishBonus +
+        focusQiBonus +
+        destQiBonus +
+        daoMasteryPct) *
       globalMult
     ).toFixed(1)
   );
   const atk = Math.round(
-    (realm.baseAtk + state.swordLevel * 6 + equipAtk) *
+    (realm.baseAtk + state.swordLevel * 6 + equipAtk + bodyHpToAtk) *
       (1 +
-        ((pet?.atkPct ?? 0) * petMult +
+        (equipSetBonus.atkPct +
+          (pet?.atkPct ?? 0) * petMult +
+          benchPetAtkPct +
           (petBranch?.atkPctBonus ?? 0) +
           (activeBond?.atkPct ?? 0) +
           npcAtkPct +
           gridBonus.atkPct) /
           100 +
         spaAtkBonus +
-        swordPathAtk) *
+        swordPathAtk +
+        destAtkBonus +
+        daoMasteryPct +
+        alchemyPillFury +
+        alchemyPillStockAtk +
+        slackingWealthAtk) *
       globalMult
-  );
-  const robeBonusHp = state.equipped.robe ? state.equipped.robe.power * 2.2 : 0;
-  const maxHp = Math.round(
-    (realm.baseHp + robeBonusHp) * (1 + (gridBonus.hpPct + npcHpPct) / 100) * globalMult * bodyHpMult
   );
   const critChance = Math.min(
     92,
     10 +
       equipCrit +
+      equipSetBonus.critBonus +
+      benchPetCrit +
       Math.round((pet?.critBonus ?? 0) * petMult) +
       (petBranch?.critBonus ?? 0) +
       (activeBond?.critBonus ?? 0) +
@@ -415,11 +622,33 @@ export function computeStats(
     routeStoneBonus;
   const qiKillMult = activeAffixes.has('qi_siphon') ? 1.3 : 1;
 
+  // Real Defense (Damage Reduction %) & Dodge Chance % across all 8 gear slots!
+  const baseDef = 8 + state.realmId * 14;
+  const robeDef = equipDef + Math.round(robeEnhanceLv * 20);
+  const bodyDefMult = state.daoPath === 'body' ? 1.45 : 1;
+  const destDefMult = hasDest('immortal_body') ? 1.25 : 1;
+  const defense = Math.round((baseDef + robeDef) * bodyDefMult * destDefMult * (1 + gridBonus.hpPct / 100));
+  const dmgReducePct = Math.min(68, Math.round((defense / (defense + 120 + state.realmId * 90)) * 100));
+
+  const talismanDodge = state.equipped.talisman ? Math.round(state.equipped.talisman.critBonus * 0.35) : 0;
+  const daoDodge = state.daoPath === 'sword' || state.daoPath === 'slacking' ? 6 : 0;
+  const petDodge = pet ? 4 : 0;
+  const dodgeChance = Math.min(50, 5 + equipDodge + equipSetBonus.dodgeBonus + talismanDodge + daoDodge + petDodge);
+
+  const lifestealPct =
+    (hasDest('blood_sword') ? 6 : 0) + (state.daoPath === 'body' && daoLv >= 9 ? 12 : 0);
+  const thornsPct = state.daoPath === 'body' ? (daoLv >= 3 ? 65 : 35) : 0;
+
   return {
     realm,
     qiPerSec,
     atk,
     maxHp,
+    defense,
+    dmgReducePct,
+    dodgeChance,
+    lifestealPct,
+    thornsPct,
     critChance,
     petBreakBonus,
     stoneMult,
@@ -429,12 +658,41 @@ export function computeStats(
     gridBonus,
     activeBond,
     npcSummary,
+    equipSetBonus,
   };
 }
 
 export function getUpgradeCost(type: 'array' | 'sword' | 'luck', level: number) {
   const base = type === 'luck' ? 65 : 38;
   return Math.round(base * Math.pow(1.56, level));
+}
+
+export const MAX_ENHANCE_LEVEL = 10;
+export const MAX_SKILL_LEVEL = 10;
+export const MAX_DAO_LEVEL = 10;
+
+export function getDaoUpgradeCost(curLevel: number): number {
+  return Math.round(90 * Math.pow(1.48, Math.max(0, curLevel - 1)));
+}
+
+export function getSkillUpgradeCost(tier: 1 | 2 | 3 | 4, curLevel: number): number {
+  const base = tier === 4 ? 220 : tier === 3 ? 120 : tier === 2 ? 75 : 45;
+  return Math.round(base * Math.pow(1.45, Math.max(0, curLevel - 1)));
+}
+
+export function getEnhanceCost(slot: EquipSlot, level: number) {
+  if (slot === 'robe' || slot === 'crown' || slot === 'bracer' || slot === 'pants') {
+    return {
+      herbs: 2 + level * 2,
+      ores: 0,
+      stones: 45 + level * 35,
+    };
+  }
+  return {
+    herbs: 0,
+    ores: 2 + level * 2,
+    stones: 50 + level * 40,
+  };
 }
 
 export function isGroundUnlocked(groundIndex: number, realmId: number, bossesDefeated: string[]): boolean {
@@ -466,7 +724,38 @@ const INITIAL_STATE = {
   swordLevel: 0,
   luckLevel: 0,
   unlockedSkills: ['qinglian'] as SkillId[],
-  skillCooldowns: { qinglian: 0, thunder: 0, spirit_surge: 0, wanjian: 0 } as Record<SkillId, number>,
+  skillLevels: {
+    qinglian: 1,
+    armor_break: 1,
+    wanjian: 1,
+    zhuxian_sword: 1,
+    palm_thunder: 1,
+    thunder: 1,
+    thunder_prison: 1,
+    chaos_tribulation: 1,
+    rejuvenate: 1,
+    spirit_surge: 1,
+    taiji_array: 1,
+    hongmeng_edict: 1,
+  } as Record<SkillId, number>,
+  skillCooldowns: {
+    qinglian: 0,
+    armor_break: 0,
+    wanjian: 0,
+    zhuxian_sword: 0,
+    palm_thunder: 0,
+    thunder: 0,
+    thunder_prison: 0,
+    chaos_tribulation: 0,
+    rejuvenate: 0,
+    spirit_surge: 0,
+    taiji_array: 0,
+    hongmeng_edict: 0,
+  } as Record<SkillId, number>,
+  skillLoadouts: [['qinglian'], ['qinglian']] as [SkillId[], SkillId[]],
+  activeLoadoutIndex: 0 as 0 | 1,
+  enemyDebuffs: { armorBreakTimer: 0, shockTimer: 0 },
+  taijiBuffTimer: 0,
   autoCastSkills: true,
   activeCraft: 'fishing' as CraftType,
   craftProgress: 0,
@@ -474,6 +763,9 @@ const INITIAL_STATE = {
   slackingMode: 'sleep' as SlackingMode,
   cloneSlackingMode: null as SlackingMode | null,
   daoPath: null as DaoPathId | null,
+  daoPathLevels: { sword: 1, alchemy: 1, beast: 1, body: 1, slacking: 1 } as Record<DaoPathId, number>,
+  pillFuryTimer: 0,
+  daoCastCounter: 0,
   fishCodex: [] as string[],
   sweeperPoints: 0,
   petQuip: null as string | null,
@@ -487,7 +779,16 @@ const INITIAL_STATE = {
   recentAchievement: null as { id: string; title: string; rewardText: string } | null,
   pendingEncounter: null as EncounterEvent | null,
   encounterTick: 0,
-  equipped: { sword: null, talisman: null, robe: null } as Record<EquipSlot, ArtifactItem | null>,
+  equipped: {
+    crown: null,
+    sword: null,
+    necklace: null,
+    talisman: null,
+    robe: null,
+    bracer: null,
+    pants: null,
+    ring: null,
+  } as Record<EquipSlot, ArtifactItem | null>,
   inventory: [] as ArtifactItem[],
   recentDrop: null as ArtifactItem | null,
   groundId: initialGround.id,
@@ -499,6 +800,8 @@ const INITIAL_STATE = {
   monsterKind: initialMonster.kind,
   isBossFight: false,
   bossTimer: 0,
+  isTreasureGoblin: false,
+  goblinTimer: 0,
   bossesDefeated: [] as string[],
   lastHitCrit: false,
   lastHitDamage: 0,
@@ -519,10 +822,34 @@ const INITIAL_STATE = {
   bgmVolume: 0.35,
   sfxVolume: 0.7,
   barOpacity: 0.95,
+  barAnchor: 'bottom' as BarAnchor,
+  barScale: 1 as BarScale,
+  barDisplayIndex: 0,
+  barClickThrough: false,
+  daoName: '青云散人',
+  cultivatorGender: 'male' as 'male' | 'female',
   locale: detectDefaultLocale(),
   onboardingStep: 0,
   fullUnlocked: false,
   showUnlockModal: false,
+  focusActive: false,
+  focusDurationMin: 25,
+  focusEndsAt: null as number | null,
+  focusCompletedCount: 0,
+  focusReport: null as {
+    minutes: number;
+    qiGain: number;
+    stoneGain: number;
+    pillGain: number;
+    totalCount: number;
+  } | null,
+  destinies: [] as DestinyId[],
+  pendingDestinyChoices: [] as DestinyId[],
+  merchantOffer: null as MerchantOffer | null,
+  lastPetPokeAt: 0,
+  autoMeltFilter: 'off' as 'off' | 'common' | 'spirit',
+  maxSingleHit: 0,
+  totalPlaySeconds: 0,
   logs: [makeLog('道友初入仙途，端坐青云山下吐纳灵气。', 'normal')],
   lastSavedAt: Date.now(),
   autoNextStage: false,
@@ -549,6 +876,9 @@ function evaluateAchievements(s: GameState): Partial<GameState> | null {
     first_pet: s.ownedPets.length >= 1,
     fish_5: (s.fishCodex?.length ?? 0) >= 5,
     sweeper_master: (s.sweeperPoints ?? 0) >= 100,
+    focus_1: (s.focusCompletedCount ?? 0) >= 1,
+    enhance_5: Object.values(s.equipped).some((i) => (i?.enhanceLevel ?? 0) >= 5),
+    skill_lv5: Object.values(s.skillLevels ?? {}).some((lv) => lv >= 5),
   };
 
   let addedStones = 0;
@@ -585,31 +915,64 @@ function applyDamageToCurrentTarget(
   baseDmg: number,
   baseCrit: boolean,
   skillId?: SkillId,
-  isManual = false
+  isManual = false,
+  comboTitle?: string,
+  forceLightning = false
 ): Partial<GameState> {
-  const { realm, maxHp, stoneMult, qiKillMult, activeAffixes, npcSummary } = computeStats(s);
+  const { realm, atk, maxHp, stoneMult, qiKillMult, activeAffixes, npcSummary } = computeStats(s);
   const effectiveLuck = s.luckLevel + npcSummary.qianLuckBonus;
+  const hasDest = (id: DestinyId) => (s.destinies ?? []).includes(id);
+  const daoLv = s.daoPath ? s.daoPathLevels?.[s.daoPath] ?? 1 : 0;
+  const activeLoadout = s.skillLoadouts?.[s.activeLoadoutIndex ?? 0] ?? ['qinglian'];
+  const activeCombos = getActiveSkillCombos(activeLoadout);
+  const hasCombo = (cid: string) => activeCombos.some((c) => c.id === cid);
   const inBurst = s.burstTimer > 0;
   const isCrit = inBurst ? true : baseCrit;
 
   let dmg = Math.round(baseDmg * (inBurst ? 1.45 : 1));
+  if (!skillId && s.daoPath === 'sword' && daoLv >= 3) {
+    dmg = Math.round(dmg * 1.25);
+  }
+  if (s.daoPath === 'beast' && s.activePet && daoLv >= 3) {
+    dmg = Math.round(dmg * 1.2);
+    if (daoLv >= 9 && Math.random() < 0.2) {
+      dmg = Math.round(dmg * 2.2);
+    }
+  }
+  if ((s.enemyDebuffs?.armorBreakTimer ?? 0) > 0) {
+    dmg = Math.round(dmg * 1.35);
+  }
+  if ((s.taijiBuffTimer ?? 0) > 0) {
+    dmg = Math.round(dmg * 1.35);
+  }
   if ((s.isBossFight || s.isTowerFight) && activeAffixes.has('boss_slayer')) {
     dmg = Math.round(dmg * 1.35);
   }
+  if ((s.isBossFight || s.isTowerFight) && hasDest('boss_bane')) {
+    dmg = Math.round(dmg * 1.45);
+  }
 
-  let lightningProc = false;
-  if (activeAffixes.has('lightning_proc') && Math.random() < 0.22) {
+  let lightningProc = forceLightning;
+  if (
+    (activeAffixes.has('lightning_proc') && Math.random() < 0.22) ||
+    (isCrit && hasDest('crit_thunder'))
+  ) {
     lightningProc = true;
-    dmg = Math.round(dmg * 1.65);
+    dmg = Math.round(dmg * (hasDest('crit_thunder') && isCrit ? 1.55 : 1.65));
   }
 
   let isDouble = false;
-  if (!isManual && activeAffixes.has('double_strike') && Math.random() < 0.25) {
+  if (
+    !isManual &&
+    ((activeAffixes.has('double_strike') && Math.random() < 0.25) ||
+      (hasDest('triple_sword') && Math.random() < 0.35))
+  ) {
     isDouble = true;
-    dmg = Math.round(dmg * 1.75);
+    dmg = Math.round(dmg * 1.72);
   }
 
-  const nextSwordIntent = inBurst ? s.swordIntent : Math.min(100, s.swordIntent + (isManual ? 9 : 8));
+  const intentGain = Math.round((isManual ? 9 : 8) * (hasDest('focus_master') ? 1.5 : 1));
+  const nextSwordIntent = inBurst ? s.swordIntent : Math.min(100, s.swordIntent + intentGain);
 
   let nextQi = s.qi;
   let nextStones = s.stones;
@@ -629,9 +992,13 @@ function applyDamageToCurrentTarget(
   let nextIsTower = s.isTowerFight;
   let nextTowerFloor = s.towerFloor;
   let nextBossTimer = s.bossTimer;
+  let nextIsGoblin = s.isTreasureGoblin;
+  let nextGoblinTimer = s.goblinTimer;
   let nextBossesDefeated = s.bossesDefeated;
   let nextGroundId = s.groundId;
   let nextStageClearReport = s.stageClearReport;
+  let nextPendingDestinies = s.pendingDestinyChoices ?? [];
+  let nextMerchant = s.merchantOffer;
 
   let killed = false;
   let lootRarity: ArtifactItem['rarity'] | undefined;
@@ -651,6 +1018,10 @@ function applyDamageToCurrentTarget(
       nextTowerFloor = clearedFloor;
       nextStones += stoneGain;
       nextQi = Math.min(realm.qiRequired, nextQi + qiGain);
+      if (clearedFloor % 3 === 0 && nextPendingDestinies.length === 0) {
+        const rolled = rollDestinyChoices(s.destinies ?? []);
+        if (rolled.length > 0) nextPendingDestinies = rolled;
+      }
 
       if (clearedFloor % 5 === 0) {
         nextPills += 1;
@@ -756,34 +1127,27 @@ function applyDamageToCurrentTarget(
             ...nextLogs,
           ].slice(0, 40);
         }
-      } else {
-        let extraText = '';
-        if (Math.random() < target.herbChance) {
-          nextHerbs += 1;
-          extraText += '，采得灵草×1';
-        }
-        if (Math.random() < target.dropChance) {
-          const drop = generateArtifact(s.realmId, effectiveLuck);
-          nextInventory = [drop, ...s.inventory].slice(0, 36);
-          nextRecentDrop = drop;
-          lootRarity = drop.rarity;
-          lootName = drop.name;
-          if (drop.rarity === 'immortal' || drop.rarity === 'mystic') {
-            soundEngine.playEpicLoot();
-          }
-          const meta = RARITY_META[drop.rarity];
-          const tone = drop.rarity === 'immortal' || drop.rarity === 'mystic' ? 'epic' : 'loot';
-          nextLogs = [
-            makeLog(`斩杀【${target.name}】，爆出${meta.label}法宝【${drop.name}】！`, tone),
-            ...nextLogs,
-          ].slice(0, 40);
-        } else if (nextKills % 3 === 0) {
-          nextLogs = [
-            makeLog(`御剑斩杀【${target.name}】，获灵石+${stoneGain}、修为+${qiGain}${extraText}`, 'normal'),
-            ...nextLogs,
-          ].slice(0, 40);
-        }
+      } else if (s.isTreasureGoblin) {
+        // Golden Treasure Goblin defeated — huge stone shower + guaranteed Mystic/Immortal artifact!
+        const goblinStones = Math.max(45, Math.round(stoneGain * 6));
+        nextStones += goblinStones;
+        const drop = generateArtifact(s.realmId + 1, effectiveLuck + 4, 'mystic');
+        nextInventory = [drop, ...s.inventory].slice(0, 36);
+        nextRecentDrop = drop;
+        lootRarity = drop.rarity;
+        lootName = drop.name;
+        soundEngine.playThunder(true);
+        const meta = RARITY_META[drop.rarity];
+        nextLogs = [
+          makeLog(
+            `💰 击爆【聚宝灵鼠】！金雨倾盆获灵石 +${goblinStones}，爆出${meta.label}重宝【${drop.name}】！`,
+            'breakthrough'
+          ),
+          ...nextLogs,
+        ].slice(0, 40);
 
+        nextIsGoblin = false;
+        nextGoblinTimer = 0;
         nextMonsterIndex = (s.monsterIndex + 1) % ground.monsters.length;
         const nextM = ground.monsters[nextMonsterIndex];
         nextMonsterName = nextM.name;
@@ -791,22 +1155,128 @@ function applyDamageToCurrentTarget(
         nextMonsterHp = nextM.maxHp;
         nextMonsterMaxHp = nextM.maxHp;
         nextMonsterAtk = nextM.atk;
+      } else {
+        let extraText = '';
+        if (skillId === 'thunder_prison' || skillId === 'chaos_tribulation') {
+          const mult = skillId === 'chaos_tribulation' ? 1.0 : 0.6;
+          const farmStones = Math.max(2, Math.round(stoneGain * mult));
+          const farmQi = Math.max(4, Math.round(qiGain * mult));
+          nextStones += farmStones;
+          nextQi = Math.min(realm.qiRequired, nextQi + farmQi);
+          extraText +=
+            skillId === 'chaos_tribulation'
+              ? `（混沌雷劫翻倍 +${farmStones}石/+${farmQi}修为）`
+              : `（雷狱刷本 +${farmStones}石/+${farmQi}修为）`;
+        }
+        if (hasDest('golden_rain') && Math.random() < 0.25) {
+          const bonusRain = stoneGain * 2;
+          nextStones += bonusRain;
+          extraText += `（天降横财 +${bonusRain}灵石！）`;
+        }
+        if (Math.random() < target.herbChance) {
+          nextHerbs += 1;
+          extraText += '，采得灵草×1';
+        }
+        const effectiveDropChance = Math.min(
+          0.95,
+          target.dropChance * (hasDest('treasure_hunter') ? 1.35 : 1) * (hasCombo('thunder_farm') ? 1.3 : 1)
+        );
+        if (Math.random() < effectiveDropChance) {
+          const drop = generateArtifact(s.realmId, effectiveLuck);
+          const filter = s.autoMeltFilter ?? 'off';
+          const shouldAutoMelt =
+            (filter === 'common' && drop.rarity === 'common') ||
+            (filter === 'spirit' && (drop.rarity === 'common' || drop.rarity === 'spirit'));
+          const meta = RARITY_META[drop.rarity];
+          if (shouldAutoMelt) {
+            const sellVal = meta.sellPrice + Math.round(drop.power * 0.05);
+            nextStones += sellVal;
+            nextLogs = [
+              makeLog(`自动熔炼${meta.label}【${drop.name}】，化灵石 +${sellVal}。`, 'normal'),
+              ...nextLogs,
+            ].slice(0, 40);
+          } else {
+            nextInventory = [drop, ...s.inventory].slice(0, 36);
+            nextRecentDrop = drop;
+            lootRarity = drop.rarity;
+            lootName = drop.name;
+            if (drop.rarity === 'immortal' || drop.rarity === 'mystic') {
+              soundEngine.playEpicLoot();
+            }
+            const tone = drop.rarity === 'immortal' || drop.rarity === 'mystic' ? 'epic' : 'loot';
+            nextLogs = [
+              makeLog(`斩杀【${target.name}】，爆出${meta.label}法宝【${drop.name}】！`, tone),
+              ...nextLogs,
+            ].slice(0, 40);
+          }
+        } else if (nextKills % 3 === 0) {
+          nextLogs = [
+            makeLog(`御剑斩杀【${target.name}】，获灵石+${stoneGain}、修为+${qiGain}${extraText}`, 'normal'),
+            ...nextLogs,
+          ].slice(0, 40);
+        }
+
+        // Chance to spawn Golden Treasure Goblin or Wandering Merchant!
+        const goblinChance = hasDest('treasure_hunter') ? 0.2 : 0.1;
+        if (Math.random() < goblinChance) {
+          nextIsGoblin = true;
+          nextGoblinTimer = 12;
+          const goblinHp = Math.max(120, Math.round(atk * 14));
+          nextMonsterName = '聚宝灵鼠·黄金宝箱怪';
+          nextMonsterKind = 'imp';
+          nextMonsterHp = goblinHp;
+          nextMonsterMaxHp = goblinHp;
+          nextMonsterAtk = 0;
+          soundEngine.playEpicLoot();
+          nextLogs = [
+            makeLog('💰 秘境金光一闪！【聚宝灵鼠】现身（12 秒后逃遁，狂点斩击必爆极品重宝）！', 'epic'),
+            ...nextLogs,
+          ].slice(0, 40);
+        } else {
+          nextIsGoblin = false;
+          nextGoblinTimer = 0;
+          nextMonsterIndex = (s.monsterIndex + 1) % ground.monsters.length;
+          const nextM = ground.monsters[nextMonsterIndex];
+          nextMonsterName = nextM.name;
+          nextMonsterKind = nextM.kind;
+          nextMonsterHp = nextM.maxHp;
+          nextMonsterMaxHp = nextM.maxHp;
+          nextMonsterAtk = nextM.atk;
+        }
+
+        const merchChance = s.daoPath === 'slacking' && daoLv >= 3 ? 0.13 : 0.065;
+        if (!nextMerchant && Math.random() < merchChance) {
+          nextMerchant = createMerchantOffer(s.realmId, effectiveLuck);
+          nextLogs = [
+            makeLog('🏮 铃声清脆！【云游黑市仙商】路过洞府（停留 90 秒，特惠出售极品法宝与丹药）！', 'epic'),
+            ...nextLogs,
+          ].slice(0, 40);
+        }
       }
     }
   }
 
-  // Su Linger 100-affinity passive: restore 4% maxHp on every monster kill
+  // Su Linger 100-affinity passive + Blood Sword destiny lifesteal
   const suHeal =
     killed && npcSummary.suCombatHealPct > 0 && s.playerHp > 0 && s.playerHp < maxHp
       ? Math.max(1, Math.round(maxHp * npcSummary.suCombatHealPct))
       : 0;
+  const leechHeal =
+    hasDest('blood_sword') && s.playerHp > 0 && s.playerHp < maxHp
+      ? Math.max(1, Math.round(dmg * 0.06))
+      : 0;
+  const bodyBerserkHeal =
+    s.daoPath === 'body' && daoLv >= 9 && s.playerHp > 0 && s.playerHp / maxHp < 0.6
+      ? Math.max(1, Math.round(dmg * 0.12))
+      : 0;
+  const totalCombatHeal = suHeal + leechHeal + bodyBerserkHeal;
 
   return {
     qi: Number(nextQi.toFixed(1)),
-    ...(suHeal > 0
+    ...(totalCombatHeal > 0
       ? {
-          playerHp: Math.min(maxHp, s.playerHp + suHeal),
-          healEvent: { seq: (s.healEvent?.seq ?? 0) + 1, amount: suHeal },
+          playerHp: Math.min(maxHp, s.playerHp + totalCombatHeal),
+          healEvent: { seq: (s.healEvent?.seq ?? 0) + 1, amount: totalCombatHeal },
         }
       : {}),
     stones: nextStones,
@@ -826,11 +1296,17 @@ function applyDamageToCurrentTarget(
     isTowerFight: nextIsTower,
     towerFloor: nextTowerFloor,
     bossTimer: nextBossTimer,
+    isTreasureGoblin: nextIsGoblin,
+    goblinTimer: nextGoblinTimer,
     bossesDefeated: nextBossesDefeated,
     groundId: nextGroundId,
     stageClearReport: nextStageClearReport,
+    pendingDestinyChoices: nextPendingDestinies,
+    merchantOffer: nextMerchant,
+    ...(killed ? { enemyDebuffs: { armorBreakTimer: 0, shockTimer: 0 } } : {}),
     lastHitCrit: isCrit,
     lastHitDamage: dmg,
+    maxSingleHit: Math.max(s.maxSingleHit ?? 0, dmg),
     swordIntent: nextSwordIntent,
     battleEvent: {
       seq: (s.battleEvent?.seq ?? 0) + 1,
@@ -838,6 +1314,7 @@ function applyDamageToCurrentTarget(
       isCrit,
       killed,
       skillId,
+      comboTitle,
       isManual,
       isDouble,
       lightningProc,
@@ -869,12 +1346,10 @@ export const useGameStore = create<GameState>()(
         const { gridBonus } = computeStats(s);
         const hasTea = s.slackingMode === 'tea' || s.cloneSlackingMode === 'tea';
         const cdStep = dt * (hasTea ? 1.4 : 1) * gridBonus.cdMult;
-        const nextCooldowns: Record<SkillId, number> = {
-          qinglian: Math.max(0, Number((s.skillCooldowns.qinglian - cdStep).toFixed(1))),
-          thunder: Math.max(0, Number((s.skillCooldowns.thunder - cdStep).toFixed(1))),
-          spirit_surge: Math.max(0, Number((s.skillCooldowns.spirit_surge - cdStep).toFixed(1))),
-          wanjian: Math.max(0, Number((s.skillCooldowns.wanjian - cdStep).toFixed(1))),
-        };
+        const nextCooldowns = { ...INITIAL_STATE.skillCooldowns };
+        SKILLS.forEach((sk) => {
+          nextCooldowns[sk.id] = Math.max(0, Number(((s.skillCooldowns[sk.id] ?? 0) - cdStep).toFixed(1)));
+        });
 
         // 2. Side Craft + Slacking Life Mode triggers every 5s
         let nextCraftProgress = s.craftProgress + 10;
@@ -980,8 +1455,9 @@ export const useGameStore = create<GameState>()(
           }
         }
 
-        // 4. Boss / Tower countdown check
+        // 4. Boss / Tower / Golden Goblin countdown & Merchant expiration check
         let nextBossTimer = s.bossTimer;
+        let nextGoblinTimer = s.goblinTimer ?? 0;
         let bossTimedOutPatch: Partial<GameState> = {};
         if (s.isBossFight || s.isTowerFight) {
           nextBossTimer = Math.max(0, Number((s.bossTimer - dt).toFixed(1)));
@@ -1003,9 +1479,34 @@ export const useGameStore = create<GameState>()(
               ].slice(0, 40),
             };
           }
+        } else if (s.isTreasureGoblin) {
+          nextGoblinTimer = Math.max(0, Number(((s.goblinTimer ?? 0) - dt).toFixed(1)));
+          if (nextGoblinTimer <= 0) {
+            const ground = SECRET_GROUNDS.find((g) => g.id === s.groundId) ?? SECRET_GROUNDS[0];
+            const nextM = ground.monsters[s.monsterIndex % ground.monsters.length] ?? ground.monsters[0];
+            bossTimedOutPatch = {
+              isTreasureGoblin: false,
+              goblinTimer: 0,
+              monsterName: nextM.name,
+              monsterKind: nextM.kind,
+              monsterHp: nextM.maxHp,
+              monsterMaxHp: nextM.maxHp,
+              monsterAtk: nextM.atk,
+              logs: [makeLog('💨 【聚宝灵鼠】化作一道金烟钻入地底逃遁了！', 'warn'), ...nextLogs].slice(0, 40),
+            };
+          }
         }
 
+        const nextMerchant =
+          s.merchantOffer && Date.now() > s.merchantOffer.expiresAt ? null : s.merchantOffer;
+
         const nextBurstTimer = Math.max(0, Number((s.burstTimer - dt).toFixed(1)));
+        const nextTaijiTimer = Math.max(0, Number(((s.taijiBuffTimer ?? 0) - dt).toFixed(1)));
+        const nextPillFuryTimer = Math.max(0, Number(((s.pillFuryTimer ?? 0) - dt).toFixed(1)));
+        const nextEnemyDebuffs = {
+          armorBreakTimer: Math.max(0, Number(((s.enemyDebuffs?.armorBreakTimer ?? 0) - dt).toFixed(1))),
+          shockTimer: Math.max(0, Number(((s.enemyDebuffs?.shockTimer ?? 0) - dt).toFixed(1))),
+        };
         const { maxHp } = computeStats(s);
         let nextRecover = Math.max(0, Number((s.recoverTimer - dt).toFixed(1)));
         let nextPlayerHp = Math.min(maxHp, s.playerHp);
@@ -1042,8 +1543,14 @@ export const useGameStore = create<GameState>()(
           pendingEncounter: nextEncounter,
           encounterTick: nextEncounterTick,
           bossTimer: nextBossTimer,
+          goblinTimer: nextGoblinTimer,
+          merchantOffer: nextMerchant,
           burstTimer: nextBurstTimer,
+          taijiBuffTimer: nextTaijiTimer,
+          pillFuryTimer: nextPillFuryTimer,
+          enemyDebuffs: nextEnemyDebuffs,
           attackTick: s.attackTick + 1,
+          totalPlaySeconds: Number(((s.totalPlaySeconds ?? 0) + dt).toFixed(1)),
           lastSavedAt: Date.now(),
           ...bossTimedOutPatch,
         });
@@ -1052,8 +1559,11 @@ export const useGameStore = create<GameState>()(
         const updated = get();
         if (updated.recoverTimer <= 0) {
           const shouldAutoStrike = updated.burstTimer > 0 || updated.attackTick % 2 === 0;
+          const equippedBar = updated.skillLoadouts?.[updated.activeLoadoutIndex ?? 0] ?? ['qinglian'];
           if (updated.autoCastSkills) {
-            const readySkill = updated.unlockedSkills.find((id) => updated.skillCooldowns[id] <= 0);
+            const readySkill = equippedBar.find(
+              (id) => updated.unlockedSkills.includes(id) && (updated.skillCooldowns[id] ?? 0) <= 0
+            );
             if (readySkill) {
               get().castSkill(readySkill);
             } else if (shouldAutoStrike) {
@@ -1067,20 +1577,40 @@ export const useGameStore = create<GameState>()(
             set(applyDamageToCurrentTarget(updated, dmg, isCrit));
           }
 
-          // 5b. Enemy Counterattack every 3 ticks (1.5s)!
+          // 5b. Enemy Counterattack every 3 ticks (1.5s) with real Dodge & Defense!
           const afterPlayer = get();
-          if (afterPlayer.attackTick % 3 === 0 && afterPlayer.monsterHp > 0) {
+          if (afterPlayer.attackTick % 3 === 0 && afterPlayer.monsterHp > 0 && afterPlayer.monsterAtk > 0) {
+            const curStats = computeStats(afterPlayer);
             const nextEnemyCount = afterPlayer.enemyAttackCount + 1;
             const isBossOrTower = afterPlayer.isBossFight || afterPlayer.isTowerFight;
             const isHeavy = isBossOrTower && nextEnemyCount % 3 === 0;
-            const routeDmgMult =
-              afterPlayer.exploreRoute === 'safe' ? 0.75 : afterPlayer.exploreRoute === 'danger' ? 1.35 : 1;
-            const rawDmg = Math.max(
-              2,
-              Math.round(afterPlayer.monsterAtk * routeDmgMult * (isHeavy ? 2.15 : 1) * (0.88 + Math.random() * 0.24))
-            );
-            let hpAfterHit = Math.max(0, afterPlayer.playerHp - rawDmg);
-            const curStats = computeStats(afterPlayer);
+
+            // Dodge roll (身法闪避!)
+            if (!isHeavy && Math.random() * 100 < curStats.dodgeChance) {
+              set({
+                enemyAttackCount: nextEnemyCount,
+                logs: [
+                  makeLog(`💨 身法飘逸，灵巧闪避了【${afterPlayer.monsterName}】的扑击！`, 'normal'),
+                  ...afterPlayer.logs,
+                ].slice(0, 40),
+              });
+            } else {
+              const routeDmgMult =
+                afterPlayer.exploreRoute === 'safe' ? 0.75 : afterPlayer.exploreRoute === 'danger' ? 1.35 : 1;
+              const destDmgMult = (afterPlayer.destinies ?? []).includes('immortal_body') ? 0.8 : 1;
+              const defReduceMult = 1 - curStats.dmgReducePct / 100;
+              const rawDmg = Math.max(
+                1,
+                Math.round(
+                  afterPlayer.monsterAtk *
+                    routeDmgMult *
+                    destDmgMult *
+                    defReduceMult *
+                    (isHeavy ? 2.15 : 1) *
+                    (0.88 + Math.random() * 0.24)
+                )
+              );
+              let hpAfterHit = Math.max(0, afterPlayer.playerHp - rawDmg);
 
             // Auto-heal check before death if enabled
             let usedAutoPill = false;
@@ -1163,8 +1693,11 @@ export const useGameStore = create<GameState>()(
               }
             } else {
               if (isHeavy) soundEngine.playSwordHit(true);
+              const thornsDmg =
+                curStats.thornsPct > 0 ? Math.max(1, Math.round(rawDmg * (curStats.thornsPct / 100))) : 0;
               set({
                 playerHp: hpAfterHit,
+                ...(thornsDmg > 0 ? { monsterHp: Math.max(1, afterPlayer.monsterHp - thornsDmg) } : {}),
                 healPills: pillsLeft,
                 healEvent: usedAutoPill ? nextHealEv : afterPlayer.healEvent,
                 enemyAttackCount: nextEnemyCount,
@@ -1177,10 +1710,12 @@ export const useGameStore = create<GameState>()(
                   : extraLogs,
               });
             }
+            }
           }
         }
 
-        // 6. Check achievements
+        // 6. Check Pomodoro Focus Retreat completion & achievements
+        get().checkFocusComplete();
         const achPatch = evaluateAchievements(get());
         if (achPatch) set(achPatch);
       },
@@ -1209,11 +1744,13 @@ export const useGameStore = create<GameState>()(
       triggerBurst: () => {
         const s = get();
         if (s.swordIntent < 100 || s.burstTimer > 0) return false;
+        const swordLv = s.daoPath === 'sword' ? s.daoPathLevels?.sword ?? 1 : 0;
+        const dur = swordLv >= 6 ? 15 : 10;
         soundEngine.playThunder(true);
         set({
           swordIntent: 0,
-          burstTimer: 10,
-          logs: [makeLog('【人剑合一·无双爆发】剑意冲霄！10 秒内攻速翻倍、剑剑暴击！', 'breakthrough'), ...s.logs].slice(
+          burstTimer: dur,
+          logs: [makeLog(`【人剑合一·无双爆发】剑意冲霄！${dur} 秒内攻速翻倍、剑剑暴击！`, 'breakthrough'), ...s.logs].slice(
             0,
             40
           ),
@@ -1246,6 +1783,10 @@ export const useGameStore = create<GameState>()(
           const nextRealm = REALMS[s.realmId + 1];
           const msg = `天劫散尽，道友成功踏入【${nextRealm.name}】！气血全满、战力大增！`;
           const newStats = computeStats({ ...s, realmId: s.realmId + 1 });
+          const nextDestChoices =
+            (s.pendingDestinyChoices?.length ?? 0) > 0
+              ? s.pendingDestinyChoices
+              : rollDestinyChoices(s.destinies ?? []);
           set({
             realmId: s.realmId + 1,
             qi: 0,
@@ -1253,6 +1794,7 @@ export const useGameStore = create<GameState>()(
             recoverTimer: 0,
             breakPills: nextPills,
             insightBonus: 0,
+            pendingDestinyChoices: nextDestChoices,
             logs: [makeLog(msg, 'breakthrough'), ...s.logs].slice(0, 40),
           });
           const achPatch = evaluateAchievements(get());
@@ -1414,47 +1956,247 @@ export const useGameStore = create<GameState>()(
         if (s.unlockedSkills.includes(id)) return { ok: false, msg: '已习得该神通' };
         const def = SKILLS.find((sk) => sk.id === id);
         if (!def) return { ok: false, msg: '未知神通' };
+        if (def.prereq && !s.unlockedSkills.includes(def.prereq)) {
+          const preName = SKILLS.find((sk) => sk.id === def.prereq)?.name ?? '前置神通';
+          return { ok: false, msg: `需先习得前置神通【${preName}】` };
+        }
         if (s.realmId < def.minRealmId) {
           return { ok: false, msg: `需先突破至【${REALMS[def.minRealmId].name}】` };
         }
-        if (s.stones < def.unlockCost) return { ok: false, msg: '灵石不足' };
+        if (s.stones < def.unlockCost) return { ok: false, msg: `灵石不足（需 ${def.unlockCost} 灵石）` };
 
         soundEngine.playEpicLoot();
+        const idx = s.activeLoadoutIndex ?? 0;
+        const curLoadouts: [SkillId[], SkillId[]] = [
+          [...(s.skillLoadouts?.[0] ?? ['qinglian'])],
+          [...(s.skillLoadouts?.[1] ?? ['qinglian'])],
+        ];
+        if (curLoadouts[idx].length < 4 && !curLoadouts[idx].includes(id)) {
+          curLoadouts[idx].push(id);
+        }
         set({
           stones: s.stones - def.unlockCost,
           unlockedSkills: [...s.unlockedSkills, id],
-          logs: [makeLog(`参悟秘籍成功，习得神通【${def.name}】！`, 'epic'), ...s.logs].slice(0, 40),
+          skillLoadouts: curLoadouts,
+          logs: [makeLog(`参悟神通树成功，习得【${def.name}】！`, 'epic'), ...s.logs].slice(0, 40),
         });
         const achPatch = evaluateAchievements(get());
         if (achPatch) set(achPatch);
         return { ok: true, msg: `成功习得【${def.name}】！` };
       },
 
+      toggleEquipSkill: (id) => {
+        const s = get();
+        if (!s.unlockedSkills.includes(id)) return { ok: false, msg: '尚未解锁该神通' };
+        const idx = s.activeLoadoutIndex ?? 0;
+        const curLoadouts: [SkillId[], SkillId[]] = [
+          [...(s.skillLoadouts?.[0] ?? ['qinglian'])],
+          [...(s.skillLoadouts?.[1] ?? ['qinglian'])],
+        ];
+        const bar = curLoadouts[idx];
+        if (bar.includes(id)) {
+          if (bar.length <= 1) return { ok: false, msg: '至少需保留 1 个出战神通' };
+          curLoadouts[idx] = bar.filter((x) => x !== id);
+          soundEngine.playClick();
+          set({ skillLoadouts: curLoadouts });
+          return { ok: true, msg: '已卸下该神通' };
+        }
+        if (bar.length >= 4) {
+          return { ok: false, msg: '出战槽位已满（最多 4 个），请先卸下一个神通' };
+        }
+        curLoadouts[idx] = [...bar, id];
+        soundEngine.playClick();
+        set({ skillLoadouts: curLoadouts });
+        const def = SKILLS.find((sk) => sk.id === id);
+        return { ok: true, msg: `已装配【${def?.name ?? id}】至当前套路！` };
+      },
+
+      switchSkillLoadout: (index) => {
+        soundEngine.playClick();
+        set({ activeLoadoutIndex: index });
+      },
+
+      upgradeSkill: (id) => {
+        const s = get();
+        if (!s.unlockedSkills.includes(id)) return { ok: false, msg: '尚未习得该神通' };
+        const def = SKILLS.find((sk) => sk.id === id);
+        if (!def) return { ok: false, msg: '未知神通' };
+        const curLv = s.skillLevels?.[id] ?? 1;
+        if (curLv >= MAX_SKILL_LEVEL) {
+          return { ok: false, msg: `【${def.name}】已修至圆满 ${MAX_SKILL_LEVEL} 重！` };
+        }
+        const cost = getSkillUpgradeCost(def.tier, curLv);
+        if (s.stones < cost) {
+          return { ok: false, msg: `灵石不足（升级需 ${cost} 灵石）` };
+        }
+        const nextLv = curLv + 1;
+        soundEngine.playEpicLoot();
+        set({
+          stones: s.stones - cost,
+          skillLevels: { ...INITIAL_STATE.skillLevels, ...s.skillLevels, [id]: nextLv },
+          logs: [
+            makeLog(`✦ 神通精进！【${def.name}】突破至第 ${nextLv} 重，威力大增且冷却缩短！`, 'epic'),
+            ...s.logs,
+          ].slice(0, 40),
+        });
+        return { ok: true, msg: `【${def.name}】升至 ${nextLv} 重！` };
+      },
+
       castSkill: (id) => {
         const s = get();
-        if (!s.unlockedSkills.includes(id) || s.skillCooldowns[id] > 0) return false;
+        if (!s.unlockedSkills.includes(id) || (s.skillCooldowns[id] ?? 0) > 0) return false;
         const def = SKILLS.find((sk) => sk.id === id);
         if (!def) return false;
 
-        const { realm, qiPerSec, atk, critChance } = computeStats(s);
-        const nextCd = { ...s.skillCooldowns, [id]: def.cooldownSec };
+        const { realm, qiPerSec, atk, maxHp, critChance } = computeStats(s);
+        const skLv = s.skillLevels?.[id] ?? 1;
+        const lvBonusSteps = Math.max(0, skLv - 1);
+        const dmgScale = 1 + lvBonusSteps * 0.18;
+        const activeBar = s.skillLoadouts?.[s.activeLoadoutIndex ?? 0] ?? ['qinglian'];
+        const activeCombos = getActiveSkillCombos(activeBar);
+        const hasCombo = (cid: string) => activeCombos.some((c) => c.id === cid);
 
-        if (def.qiBurstSec) {
-          const gain = Math.round(qiPerSec * def.qiBurstSec);
-          soundEngine.playMeditate();
+        let cdScale = (s.destinies ?? []).includes('fast_cd') ? 0.7 : 1;
+        if (def.branch === 'thunder' && hasCombo('thunder_farm')) {
+          cdScale *= 0.8;
+        }
+        const swordDaoLv = s.daoPath === 'sword' ? s.daoPathLevels?.sword ?? 1 : 0;
+        if (def.branch === 'sword' && swordDaoLv >= 3) {
+          cdScale *= 0.82;
+        }
+        const lvCdMult = Math.max(0.7, 1 - lvBonusSteps * 0.03);
+        const nextCd = {
+          ...s.skillCooldowns,
+          [id]: Number((def.cooldownSec * cdScale * lvCdMult).toFixed(1)),
+        };
+
+        // 0. Ultimate Mystic Edict (鸿蒙仙帝诀: Heal + Qi Burst + 100% Sword Intent + Taiji Buff!)
+        if (id === 'hongmeng_edict') {
+          const healAmt = Math.max(20, Math.round(maxHp * Math.min(1, (def.healPct ?? 0.55) + lvBonusSteps * 0.04)));
+          const qiGain = Math.round(qiPerSec * (def.qiBurstSec ?? 40) * (1 + lvBonusSteps * 0.2));
+          soundEngine.playThunder(true);
           set({
             skillCooldowns: nextCd,
-            qi: Math.min(realm.qiRequired, s.qi + gain),
-            logs: [makeLog(`施展【${def.name}】，周天灵气暴涨 +${gain}！`, 'loot'), ...s.logs].slice(0, 40),
+            playerHp: Math.min(maxHp, s.playerHp + healAmt),
+            qi: Math.min(realm.qiRequired, s.qi + qiGain),
+            swordIntent: 100,
+            taijiBuffTimer: (def.buffDurationSec ?? 12) + Math.floor(lvBonusSteps / 2),
+            healEvent: { seq: (s.healEvent?.seq ?? 0) + 1, amount: healAmt },
+            logs: [
+              makeLog(
+                `👑 【玄门终极·鸿蒙仙帝诀·${skLv}重】气血 +${healAmt}、修为 +${qiGain}、剑意圆满(100%)！`,
+                'breakthrough'
+              ),
+              ...s.logs,
+            ].slice(0, 40),
           });
           return true;
         }
 
-        const isCrit = def.guaranteedCrit ? true : Math.random() * 100 < critChance;
-        const dmg = Math.round(atk * def.dmgMult * (isCrit ? 1.45 : 1));
-        const patch = applyDamageToCurrentTarget(s, dmg, isCrit, id);
+        // 1. Heal skill (青木回春术)
+        if (def.healPct) {
+          const healAmt = Math.max(10, Math.round(maxHp * Math.min(0.85, def.healPct + lvBonusSteps * 0.04)));
+          soundEngine.playMeditate();
+          set({
+            skillCooldowns: nextCd,
+            playerHp: Math.min(maxHp, s.playerHp + healAmt),
+            healEvent: { seq: (s.healEvent?.seq ?? 0) + 1, amount: healAmt },
+            logs: [makeLog(`施展【${def.name}·${skLv}重】，草木生机回复气血 +${healAmt}！`, 'loot'), ...s.logs].slice(0, 40),
+          });
+          return true;
+        }
+
+        // 2. Qi burst skill (小周天吐纳 + 生生不息 combo!)
+        if (def.qiBurstSec) {
+          const gain = Math.round(qiPerSec * def.qiBurstSec * (1 + lvBonusSteps * 0.2));
+          soundEngine.playMeditate();
+          const comboEndless = hasCombo('endless_life');
+          const bonusHeal = comboEndless ? Math.round(maxHp * 0.15) : 0;
+          set({
+            skillCooldowns: nextCd,
+            qi: Math.min(realm.qiRequired, s.qi + gain),
+            ...(comboEndless
+              ? {
+                  playerHp: Math.min(maxHp, s.playerHp + bonusHeal),
+                  swordIntent: Math.min(100, s.swordIntent + 18),
+                  healEvent: { seq: (s.healEvent?.seq ?? 0) + 1, amount: bonusHeal },
+                }
+              : {}),
+            logs: [
+              makeLog(
+                comboEndless
+                  ? `✦ 【生生不息合击】施展【${def.name}·${skLv}重】，修为 +${gain}、回血 +${bonusHeal}、剑意 +18%！`
+                  : `施展【${def.name}·${skLv}重】，周天灵气暴涨 +${gain}！`,
+                comboEndless ? 'epic' : 'loot'
+              ),
+              ...s.logs,
+            ].slice(0, 40),
+          });
+          return true;
+        }
+
+        // 3. Buff skill (太极乾坤阵)
+        if (def.buffDurationSec) {
+          const dur = def.buffDurationSec + Math.floor(lvBonusSteps / 2);
+          soundEngine.playThunder(true);
+          const reducedCd: Record<SkillId, number> = { ...nextCd };
+          (Object.keys(reducedCd) as SkillId[]).forEach((k) => {
+            if (k !== id) reducedCd[k] = Math.max(0, Number(((reducedCd[k] ?? 0) - 3).toFixed(1)));
+          });
+          set({
+            skillCooldowns: reducedCd,
+            taijiBuffTimer: dur,
+            logs: [makeLog(`☯️ 展开【${def.name}·${skLv}重】，${dur} 秒内全伤害 +35%，其余神通冷却 -3 秒！`, 'epic'), ...s.logs].slice(
+              0,
+              40
+            ),
+          });
+          return true;
+        }
+
+        // 4. Attack Skills + Active Combo Triggers!
+        let dmgMult = def.dmgMult * dmgScale;
+        let comboTitle: string | undefined;
+        let forceLightning = def.branch === 'thunder';
+        const nextDebuffs = { ...(s.enemyDebuffs ?? { armorBreakTimer: 0, shockTimer: 0 }) };
+
+        if ((id === 'qinglian' || id === 'wanjian') && nextDebuffs.shockTimer > 0 && hasCombo('thunder_sword')) {
+          dmgMult *= 1.8;
+          forceLightning = true;
+          comboTitle = '⚡⚔️ 雷剑合鸣 · 天雷御剑斩';
+          nextDebuffs.shockTimer = 0;
+        }
+        if ((id === 'wanjian' || id === 'zhuxian_sword') && nextDebuffs.armorBreakTimer > 0 && hasCombo('break_wanjian')) {
+          dmgMult *= 1.5;
+          comboTitle = '⚔️💥 破甲诛仙 · 一剑破万法';
+          nextDebuffs.armorBreakTimer = 0;
+        }
+        if ((id === 'zhuxian_sword' || id === 'chaos_tribulation') && hasCombo('ultimate_cataclysm')) {
+          dmgMult *= 1.65;
+          forceLightning = true;
+          comboTitle = '🔥⚡ 混沌诛仙灭世劫';
+        }
+
+        if (def.appliesArmorBreak) nextDebuffs.armorBreakTimer = 6;
+        if (def.appliesShock) nextDebuffs.shockTimer = 6;
+
+        const isCrit = def.guaranteedCrit || Boolean(comboTitle) ? true : Math.random() * 100 < critChance;
+        let nextDaoCast = (s.daoCastCounter ?? 0) + 1;
+        if (swordDaoLv >= 9 && nextDaoCast >= 3) {
+          nextDaoCast = 0;
+          dmgMult += 2.2;
+          comboTitle = comboTitle ?? '⚔️ 万剑朝宗 · 剑修免费剑雨追击';
+        }
+        const dmg = Math.round(atk * dmgMult * (isCrit ? 1.45 : 1));
+        const patch = applyDamageToCurrentTarget(s, dmg, isCrit, id, false, comboTitle, forceLightning);
+        const comboLog = comboTitle
+          ? [makeLog(`✦ 触发神通合击【${comboTitle}】，爆出 ${dmg} 毁灭伤害！`, 'breakthrough'), ...(patch.logs ?? s.logs)].slice(0, 40)
+          : patch.logs ?? s.logs;
         set({
           ...patch,
+          logs: comboLog,
+          daoCastCounter: nextDaoCast,
+          enemyDebuffs: patch.enemyDebuffs ?? nextDebuffs,
           skillCooldowns: nextCd,
         });
         return true;
@@ -1515,6 +2257,42 @@ export const useGameStore = create<GameState>()(
           logs: [makeLog(`立下道心！踏入【${def?.name}】一脉（${def?.tag}）！`, 'breakthrough'), ...s.logs].slice(0, 40),
         });
         return { ok: true, msg: `已踏入【${def?.name}】一脉！` };
+      },
+
+      upgradeDaoPath: () => {
+        const s = get();
+        if (!s.daoPath) return { ok: false, msg: '请先择定本命大道流派！' };
+        const def = DAO_PATHS.find((p) => p.id === s.daoPath);
+        const curLv = s.daoPathLevels?.[s.daoPath] ?? 1;
+        if (curLv >= MAX_DAO_LEVEL) {
+          return { ok: false, msg: `【${def?.name}】已修至大道圆满 ${MAX_DAO_LEVEL} 重！` };
+        }
+        const cost = getDaoUpgradeCost(curLv);
+        if (s.stones < cost) {
+          return { ok: false, msg: `灵石不足（参悟进阶需 ${cost} 灵石）` };
+        }
+        const nextLv = curLv + 1;
+        const milestone = def?.milestones.find((m) => m.lv === nextLv);
+        soundEngine.playThunder(true);
+        set({
+          stones: s.stones - cost,
+          daoPathLevels: { ...INITIAL_STATE.daoPathLevels, ...s.daoPathLevels, [s.daoPath]: nextLv },
+          logs: [
+            makeLog(
+              milestone
+                ? `✦ 【${def?.name}】突破至 ${nextLv} 重！觉醒流派绝技「${milestone.title}」：${milestone.desc}`
+                : `✦ 参悟大道！【${def?.name}】升至第 ${nextLv} 重（攻/灵永久 +6%）！`,
+              milestone ? 'breakthrough' : 'epic'
+            ),
+            ...s.logs,
+          ].slice(0, 40),
+        });
+        return {
+          ok: true,
+          msg: milestone
+            ? `✦ 觉醒 ${nextLv} 重绝技【${milestone.title}】！`
+            : `【${def?.name}】升至第 ${nextLv} 重！`,
+        };
       },
 
       setGameSpeed: (speed) => {
@@ -1600,25 +2378,128 @@ export const useGameStore = create<GameState>()(
         return { ok: true, msg: `达成【${endingDef.title}】，已携前世因果开启第 ${nextReinc + 1} 世！` };
       },
 
-      forgeArtifact: () => {
+      forgeArtifact: (targetSlot = 'sword') => {
         const s = get();
-        if (s.ores < 5 || s.stones < 60) {
-          return { ok: false, msg: '需消耗 玄铁矿×5 与 灵石×60' };
+        const isOrnament = targetSlot === 'talisman' || targetSlot === 'necklace' || targetSlot === 'ring';
+        const oreNeed = isOrnament ? 4 : 5;
+        const herbNeed = isOrnament ? 2 : 0;
+        if (s.ores < oreNeed || s.herbs < herbNeed || s.stones < 60) {
+          return {
+            ok: false,
+            msg:
+              herbNeed > 0
+                ? `祭炼需消耗 玄铁矿×${oreNeed}、灵草×${herbNeed} 与 灵石×60`
+                : `锻造需消耗 玄铁矿×${oreNeed} 与 灵石×60`,
+          };
         }
-        const item = generateArtifact(s.realmId + 1, s.luckLevel + 2, 'spirit');
+        const item = generateArtifact(s.realmId + 1, s.luckLevel + 2, 'spirit', targetSlot);
         soundEngine.playEpicLoot();
         const meta = RARITY_META[item.rarity];
         set({
-          ores: s.ores - 5,
+          ores: s.ores - oreNeed,
+          herbs: s.herbs - herbNeed,
           stones: s.stones - 60,
           forgeCount: s.forgeCount + 1,
           inventory: [item, ...s.inventory].slice(0, 36),
           recentDrop: item,
-          logs: [makeLog(`炉火纯青！亲手锻造出${meta.label}法宝【${item.name}】！`, 'epic'), ...s.logs].slice(0, 40),
+          logs: [makeLog(`炉火纯青！锻造出${meta.label}【${item.name}】！`, 'epic'), ...s.logs].slice(0, 40),
         });
         const achPatch = evaluateAchievements(get());
         if (achPatch) set(achPatch);
         return { ok: true, msg: `锻造成功：${meta.label}·${item.name}！` };
+      },
+
+      tailorRobe: (targetSlot = 'robe') => {
+        const s = get();
+        if (s.herbs < 5 || s.stones < 60) {
+          return { ok: false, msg: '裁缝织造需消耗 灵草×5 与 灵石×60' };
+        }
+        const item = generateArtifact(s.realmId + 1, s.luckLevel + 2, 'spirit', targetSlot);
+        soundEngine.playEpicLoot();
+        const meta = RARITY_META[item.rarity];
+        set({
+          herbs: s.herbs - 5,
+          stones: s.stones - 60,
+          forgeCount: s.forgeCount + 1,
+          inventory: [item, ...s.inventory].slice(0, 36),
+          recentDrop: item,
+          logs: [makeLog(`巧手天衣！以灵草抽丝织成${meta.label}【${item.name}】！`, 'epic'), ...s.logs].slice(0, 40),
+        });
+        const achPatch = evaluateAchievements(get());
+        if (achPatch) set(achPatch);
+        return { ok: true, msg: `织造成功：${meta.label}·${item.name}！` };
+      },
+
+      enhanceEquipped: (slot) => {
+        const s = get();
+        const item = s.equipped[slot];
+        if (!item) {
+          return { ok: false, msg: '该部位尚未穿戴装备，请先在行囊中装备！' };
+        }
+        const curLv = item.enhanceLevel ?? 0;
+        if (curLv >= MAX_ENHANCE_LEVEL) {
+          return { ok: false, msg: `【${item.name}】已强化至满级 +${MAX_ENHANCE_LEVEL}！` };
+        }
+        const cost = getEnhanceCost(slot, curLv);
+        if (s.herbs < cost.herbs || s.ores < cost.ores || s.stones < cost.stones) {
+          const parts: string[] = [];
+          if (cost.herbs > 0) parts.push(`灵草×${cost.herbs}`);
+          if (cost.ores > 0) parts.push(`玄铁×${cost.ores}`);
+          parts.push(`灵石×${cost.stones}`);
+          return { ok: false, msg: `材料不足，强化需消耗 ${parts.join(' + ')}` };
+        }
+
+        const isArmor = slot === 'robe' || slot === 'crown' || slot === 'bracer' || slot === 'pants';
+        const nextLv = curLv + 1;
+        const atkGain =
+          slot === 'sword' || slot === 'ring'
+            ? Math.max(4, Math.round(item.atkBonus * 0.16))
+            : Math.max(1, Math.round(item.atkBonus * 0.1));
+        const defGain = isArmor
+          ? Math.max(4, Math.round((item.defBonus ?? 8) * 0.18))
+          : Math.max(1, Math.round((item.defBonus ?? 3) * 0.1));
+        const qiGain =
+          slot === 'robe' || slot === 'crown' || slot === 'necklace'
+            ? Math.max(2, Math.round(item.qiRateBonus * 0.12))
+            : Math.max(1, Math.round(item.qiRateBonus * 0.08));
+        const critGain =
+          slot === 'talisman' || slot === 'necklace' || slot === 'ring'
+            ? 2
+            : slot === 'sword' && nextLv % 2 === 0
+              ? 1
+              : 0;
+        const dodgeGain = (slot === 'pants' || slot === 'talisman') && nextLv % 2 === 0 ? 1 : 0;
+
+        const nextItem: ArtifactItem = {
+          ...item,
+          enhanceLevel: nextLv,
+          atkBonus: item.atkBonus + atkGain,
+          defBonus: (item.defBonus ?? 0) + defGain,
+          qiRateBonus: item.qiRateBonus + qiGain,
+          critBonus: item.critBonus + critGain,
+          dodgeBonus: (item.dodgeBonus ?? 0) + dodgeGain,
+          power: item.power + Math.round(atkGain * 2 + defGain * 1.6 + qiGain * 3 + critGain * 5 + dodgeGain * 8),
+        };
+
+        soundEngine.playEpicLoot();
+        const actionName = isArmor ? '仙衣织绣强化' : '灵火淬锋强化';
+        set({
+          herbs: s.herbs - cost.herbs,
+          ores: s.ores - cost.ores,
+          stones: s.stones - cost.stones,
+          equipped: {
+            ...s.equipped,
+            [slot]: nextItem,
+          },
+          logs: [
+            makeLog(
+              `✦ ${actionName}成功！【${nextItem.name}】升至 +${nextLv}（攻+${atkGain} 防+${defGain}${dodgeGain > 0 ? ` 闪+${dodgeGain}%` : ''}）！`,
+              'epic'
+            ),
+            ...s.logs,
+          ].slice(0, 40),
+        });
+        return { ok: true, msg: `【${nextItem.name}】成功强化至 +${nextLv}！` };
       },
 
       buyOrSelectPet: (id) => {
@@ -2050,7 +2931,7 @@ export const useGameStore = create<GameState>()(
         const nextEquipped = { ...s.equipped };
         let nextInv = [...s.inventory];
 
-        (['sword', 'talisman', 'robe'] as EquipSlot[]).forEach((slot) => {
+        ALL_EQUIP_SLOTS.forEach((slot) => {
           const candidates = nextInv.filter((i) => i.slot === slot);
           if (candidates.length === 0) return;
           candidates.sort((a, b) => b.power - a.power);
@@ -2089,6 +2970,38 @@ export const useGameStore = create<GameState>()(
         return gained;
       },
 
+      setAutoMeltFilter: (filter) => {
+        soundEngine.playClick();
+        set({ autoMeltFilter: filter });
+      },
+
+      reforgeAffix: (slot) => {
+        const s = get();
+        const item = s.equipped[slot];
+        if (!item) return { ok: false, msg: '该槽位尚未穿戴法宝' };
+        if (s.ores < 3 || s.stones < 80) {
+          return { ok: false, msg: '洗炼词条需消耗 玄铁矿×3 与 灵石×80' };
+        }
+        const candidates = AFFIX_POOL.filter((a) => a.id !== item.affix?.id);
+        const picked = candidates[Math.floor(Math.random() * candidates.length)] ?? AFFIX_POOL[0];
+        const nextItem: ArtifactItem = {
+          ...item,
+          affix: picked,
+          power: item.affix ? item.power : item.power + 45,
+        };
+        soundEngine.playEpicLoot();
+        set({
+          ores: s.ores - 3,
+          stones: s.stones - 80,
+          equipped: { ...s.equipped, [slot]: nextItem },
+          logs: [
+            makeLog(`🎲 洗炼成功！【${nextItem.name}】觉醒新词条「${picked.name}」（${picked.desc}）！`, 'epic'),
+            ...s.logs,
+          ].slice(0, 40),
+        });
+        return { ok: true, msg: `洗炼成功：【${nextItem.name}】→ 词条「${picked.name}」！` };
+      },
+
       upgradeCave: (type) => {
         const s = get();
         const level = type === 'array' ? s.arrayLevel : type === 'sword' ? s.swordLevel : s.luckLevel;
@@ -2110,42 +3023,84 @@ export const useGameStore = create<GameState>()(
         return true;
       },
 
-      craftPill: (type) => {
+      craftPill: (type, count = 1) => {
         const s = get();
         const { realm, qiPerSec, gridBonus, npcSummary } = computeStats(s);
-        const bonusChance = Math.min(0.95, gridBonus.bonusAlchemyChance + npcSummary.guAlchemyBonus);
-        const extraProc = Math.random() < bonusChance ? 2 : 1;
-        const mult = (s.daoPath === 'alchemy' ? 2 : 1) * extraProc;
-        const procTag = extraProc > 1 ? '（丹火双成！）' : '';
+        const bonusChance = Math.min(
+          0.95,
+          gridBonus.bonusAlchemyChance +
+            npcSummary.guAlchemyBonus +
+            ((s.destinies ?? []).includes('alchemy_god') ? 0.25 : 0)
+        );
+        const daoMult = s.daoPath === 'alchemy' ? 2 : 1;
+
+        const herbPerBatch = type === 'break' ? 5 : type === 'heal' ? 2 : 3;
+        const stonePerBatch = type === 'break' ? 40 : 0;
+
+        const maxByHerbs = Math.floor(s.herbs / herbPerBatch);
+        const maxByStones = stonePerBatch > 0 ? Math.floor(s.stones / stonePerBatch) : Infinity;
+        const maxAffordable = Math.min(maxByHerbs, maxByStones);
+        const reqBatches = Math.max(1, Math.floor(count));
+        const batches = Math.min(reqBatches, maxAffordable);
+
+        if (batches <= 0) {
+          return { ok: false, batches: 0, output: 0, bonusProcs: 0 };
+        }
+
+        let totalUnits = 0;
+        let bonusProcs = 0;
+        for (let i = 0; i < batches; i++) {
+          const proc = Math.random() < bonusChance ? 2 : 1;
+          if (proc > 1) bonusProcs += 1;
+          totalUnits += daoMult * proc;
+        }
+
+        const herbCost = herbPerBatch * batches;
+        const stoneCost = stonePerBatch * batches;
+        const procTag =
+          bonusProcs > 0
+            ? batches > 1
+              ? `（${bonusProcs} 炉丹火双成！）`
+              : '（丹火双成！）'
+            : '';
+
         if (type === 'break') {
-          if (s.herbs < 5 || s.stones < 40) return false;
+          const output = totalUnits;
           soundEngine.playEpicLoot();
           set({
-            herbs: s.herbs - 5,
-            stones: s.stones - 40,
-            breakPills: s.breakPills + 1 * mult,
-            logs: [makeLog(`丹炉清香四溢，成功炼成【破境丹】×${1 * mult}${procTag}`, 'loot'), ...s.logs].slice(0, 40),
+            herbs: s.herbs - herbCost,
+            stones: s.stones - stoneCost,
+            breakPills: s.breakPills + output,
+            logs: [
+              makeLog(`丹炉清香四溢，开炉 ${batches} 次炼成【破境丹】×${output}${procTag}`, 'loot'),
+              ...s.logs,
+            ].slice(0, 40),
           });
-          return true;
+          return { ok: true, batches, output, bonusProcs };
         } else if (type === 'heal') {
-          if (s.herbs < 2) return false;
+          const output = 3 * totalUnits;
           soundEngine.playMeditate();
           set({
-            herbs: s.herbs - 2,
-            healPills: s.healPills + 3 * mult,
-            logs: [makeLog(`丹香袅袅，成功炼成【回春丹】×${3 * mult}${procTag}`, 'loot'), ...s.logs].slice(0, 40),
+            herbs: s.herbs - herbCost,
+            healPills: s.healPills + output,
+            logs: [
+              makeLog(`丹香袅袅，开炉 ${batches} 次炼成【回春丹】×${output}${procTag}`, 'loot'),
+              ...s.logs,
+            ].slice(0, 40),
           });
-          return true;
+          return { ok: true, batches, output, bonusProcs };
         } else {
-          if (s.herbs < 3) return false;
+          const qiGain = Math.round(qiPerSec * 45 * totalUnits);
           soundEngine.playMeditate();
-          const qiGain = Math.round(qiPerSec * 45 * mult);
           set({
-            herbs: s.herbs - 3,
+            herbs: s.herbs - herbCost,
             qi: Math.min(realm.qiRequired, s.qi + qiGain),
-            logs: [makeLog(`服下【凝气丹】，周天运转，修为精进 +${qiGain}${procTag}`, 'loot'), ...s.logs].slice(0, 40),
+            logs: [
+              makeLog(`炼服【凝气丹】×${batches} 炉，周天运转，修为精进 +${qiGain}${procTag}`, 'loot'),
+              ...s.logs,
+            ].slice(0, 40),
           });
-          return true;
+          return { ok: true, batches, output: qiGain, bonusProcs };
         }
       },
 
@@ -2154,14 +3109,25 @@ export const useGameStore = create<GameState>()(
         const { maxHp } = computeStats(s);
         if (s.healPills <= 0 || s.playerHp >= maxHp) return false;
         const healAmt = Math.round(maxHp * 0.55);
+        const alchemyLv = s.daoPath === 'alchemy' ? s.daoPathLevels?.alchemy ?? 1 : 0;
+        const triggerFury = alchemyLv >= 3;
         soundEngine.playMeditate();
         set({
           healPills: s.healPills - 1,
           playerHp: Math.min(maxHp, s.playerHp + healAmt),
           recoverTimer: 0,
           defeatReport: null,
+          ...(triggerFury ? { pillFuryTimer: 8 } : {}),
           healEvent: { seq: (s.healEvent?.seq ?? 0) + 1, amount: healAmt },
-          logs: [makeLog(`吞服【回春丹】，生机涌动，回复气血 +${healAmt}！`, 'loot'), ...s.logs].slice(0, 40),
+          logs: [
+            makeLog(
+              triggerFury
+                ? `吞服【回春丹】，回复气血 +${healAmt}，触发丹修【药威】8秒攻击 +30%！`
+                : `吞服【回春丹】，生机涌动，回复气血 +${healAmt}！`,
+              'loot'
+            ),
+            ...s.logs,
+          ].slice(0, 40),
         });
         return true;
       },
@@ -2185,6 +3151,40 @@ export const useGameStore = create<GameState>()(
 
       setBarOpacity: (opacity) => {
         set({ barOpacity: Math.max(0.55, Math.min(1, opacity)) });
+      },
+
+      setBarAnchor: (anchor) => {
+        soundEngine.playClick();
+        set({ barAnchor: anchor });
+        window.electronAPI?.setBarOptions?.({ anchor }).catch(() => {});
+      },
+
+      setBarScale: (scale) => {
+        soundEngine.playClick();
+        set({ barScale: scale });
+        window.electronAPI?.setBarOptions?.({ scale }).catch(() => {});
+      },
+
+      setBarDisplayIndex: (index) => {
+        soundEngine.playClick();
+        set({ barDisplayIndex: index });
+        window.electronAPI?.setBarOptions?.({ displayIndex: index }).catch(() => {});
+      },
+
+      setBarClickThrough: (enabled) => {
+        set({ barClickThrough: enabled });
+        window.electronAPI?.setClickThrough?.(enabled).catch(() => {});
+      },
+
+      setDaoName: (name) => {
+        const cleaned = name.trim().slice(0, 12) || '青云散人';
+        soundEngine.playClick();
+        set({ daoName: cleaned });
+      },
+
+      setCultivatorGender: (gender) => {
+        soundEngine.playClick();
+        set({ cultivatorGender: gender });
       },
 
       setLocale: (locale) => {
@@ -2276,16 +3276,180 @@ export const useGameStore = create<GameState>()(
 
       dismissDefeatReport: () => set({ defeatReport: null }),
 
+      startFocus: (minutes) => {
+        const mins = Math.max(1, Math.min(120, Math.round(minutes)));
+        const s = get();
+        soundEngine.playMeditate();
+        set({
+          focusActive: true,
+          focusDurationMin: mins,
+          focusEndsAt: Date.now() + mins * 60_000,
+          focusReport: null,
+          logs: [
+            makeLog(`⏳ 开启【闭关专注 · ${mins} 分钟】，期间吐纳 +25%，出关必获大道顿悟！`, 'loot'),
+            ...s.logs,
+          ].slice(0, 40),
+        });
+      },
+
+      cancelFocus: () => {
+        const s = get();
+        if (!s.focusActive) return;
+        soundEngine.playClick();
+        set({
+          focusActive: false,
+          focusEndsAt: null,
+          logs: [makeLog('提前结束闭关，重归红尘。', 'normal'), ...s.logs].slice(0, 40),
+        });
+      },
+
+      checkFocusComplete: () => {
+        const s = get();
+        if (!s.focusActive || !s.focusEndsAt || Date.now() < s.focusEndsAt) return;
+        const { realm, qiPerSec } = computeStats(s);
+        const mins = s.focusDurationMin || 25;
+        const slackLv9 = s.daoPath === 'slacking' && (s.daoPathLevels?.slacking ?? 1) >= 9 ? 1.5 : 1;
+        const qiGain = Math.round(qiPerSec * mins * 24 * slackLv9);
+        const stoneGain = Math.round((45 + s.realmId * 30) * (mins / 15) * slackLv9);
+        const pillGain = mins >= 45 ? 2 : mins >= 25 ? 1 : 0;
+        const nextTotal = (s.focusCompletedCount ?? 0) + 1;
+
+        soundEngine.playThunder(true);
+        set({
+          focusActive: false,
+          focusEndsAt: null,
+          focusCompletedCount: nextTotal,
+          qi: Math.min(realm.qiRequired, s.qi + qiGain),
+          stones: s.stones + stoneGain,
+          breakPills: s.breakPills + pillGain,
+          focusReport: {
+            minutes: mins,
+            qiGain,
+            stoneGain,
+            pillGain,
+            totalCount: nextTotal,
+          },
+          logs: [
+            makeLog(
+              `✦ 闭关 ${mins} 分钟圆满破关！大道顿悟修为 +${qiGain}、灵石 +${stoneGain}${pillGain > 0 ? `、破境丹 ×${pillGain}` : ''}！`,
+              'breakthrough'
+            ),
+            ...s.logs,
+          ].slice(0, 40),
+        });
+      },
+
+      dismissFocusReport: () => set({ focusReport: null }),
+
+      chooseDestiny: (id) => {
+        const s = get();
+        const def = DESTINY_TALENTS.find((d) => d.id === id);
+        if (!def) return { ok: false, msg: '未知天命词条' };
+        if ((s.destinies ?? []).includes(id)) {
+          set({ pendingDestinyChoices: [] });
+          return { ok: false, msg: '已领悟该逆天改命' };
+        }
+        soundEngine.playThunder(true);
+        const nextDestinies = [...(s.destinies ?? []), id];
+        set({
+          destinies: nextDestinies,
+          pendingDestinyChoices: [],
+          logs: [makeLog(`✦ 逆天改命成功！觉醒本命天道【${def.name}】（${def.desc}）！`, 'breakthrough'), ...s.logs].slice(
+            0,
+            40
+          ),
+        });
+        return { ok: true, msg: `✦ 觉醒逆天改命【${def.name}】！` };
+      },
+
+      buyMerchantItem: (kind) => {
+        const s = get();
+        const offer = s.merchantOffer;
+        if (!offer || Date.now() > offer.expiresAt) {
+          set({ merchantOffer: null });
+          return { ok: false, msg: '云游仙商已经驾云离去了！' };
+        }
+        if (kind === 'artifact') {
+          if (offer.boughtArtifact) return { ok: false, msg: '该法宝已售罄' };
+          if (s.stones < offer.artifactPrice) return { ok: false, msg: `灵石不足（需 ${offer.artifactPrice} 灵石）` };
+          soundEngine.playEpicLoot();
+          set({
+            stones: s.stones - offer.artifactPrice,
+            inventory: [offer.artifact, ...s.inventory].slice(0, 36),
+            recentDrop: offer.artifact,
+            merchantOffer: { ...offer, boughtArtifact: true },
+            logs: [
+              makeLog(`🏮 在云游黑市购得${RARITY_META[offer.artifact.rarity].label}法宝【${offer.artifact.name}】！`, 'epic'),
+              ...s.logs,
+            ].slice(0, 40),
+          });
+          return { ok: true, msg: `购得【${offer.artifact.name}】并收入行囊！` };
+        }
+        if (kind === 'pill') {
+          if (offer.boughtPill) return { ok: false, msg: '特惠丹药已售罄' };
+          if (s.stones < offer.pillPrice) return { ok: false, msg: `灵石不足（需 ${offer.pillPrice} 灵石）` };
+          soundEngine.playMeditate();
+          set({
+            stones: s.stones - offer.pillPrice,
+            breakPills: s.breakPills + 2,
+            merchantOffer: { ...offer, boughtPill: true },
+            logs: [makeLog(`🏮 在云游黑市半价购得【破境丹 ×2】！`, 'loot'), ...s.logs].slice(0, 40),
+          });
+          return { ok: true, msg: '购得特惠破境丹 ×2！' };
+        }
+        if (offer.boughtMat) return { ok: false, msg: '灵材礼包已售罄' };
+        if (s.stones < offer.matPrice) return { ok: false, msg: `灵石不足（需 ${offer.matPrice} 灵石）` };
+        soundEngine.playClick();
+        set({
+          stones: s.stones - offer.matPrice,
+          herbs: s.herbs + 15,
+          ores: s.ores + 12,
+          merchantOffer: { ...offer, boughtMat: true },
+          logs: [makeLog(`🏮 在云游黑市购得灵材大礼包（灵草×15 + 玄铁×12）！`, 'loot'), ...s.logs].slice(0, 40),
+        });
+        return { ok: true, msg: '购得灵草×15 + 玄铁×12！' };
+      },
+
+      dismissMerchant: () => set({ merchantOffer: null }),
+
+      pokePet: () => {
+        const s = get();
+        if (!s.activePet) return { ok: false, text: '' };
+        const now = Date.now();
+        if (now - (s.lastPetPokeAt ?? 0) < 4000) {
+          return { ok: false, text: '灵宠正在享受抚摸中~' };
+        }
+        const { realm, qiPerSec } = computeStats(s);
+        const stoneBonus = Math.max(3, Math.round(4 + s.realmId * 3));
+        const qiBonus = Math.max(5, Math.round(qiPerSec * 3));
+        const quips = PET_QUIPS[s.activePet];
+        const quip = quips[Math.floor(Math.random() * quips.length)] ?? '蹭蹭主人~';
+        soundEngine.playMeditate();
+        set({
+          lastPetPokeAt: now,
+          stones: s.stones + stoneBonus,
+          qi: Math.min(realm.qiRequired, s.qi + qiBonus),
+          petQuip: quip,
+        });
+        return { ok: true, text: `+${stoneBonus} 灵石 · +${qiBonus} 修为` };
+      },
+
       resetSave: () => set({ ...INITIAL_STATE, lastSavedAt: Date.now() }),
     }),
     {
       name: 'desktop-xiuxian-save-v1',
       partialize: (state) => {
-        const { battleEvent, enemyAttackEvent, healEvent, recentAchievement, defeatReport, ...rest } = state;
+        const { battleEvent, enemyAttackEvent, healEvent, recentAchievement, defeatReport, barClickThrough, ...rest } = state;
+        void barClickThrough;
         return rest;
       },
       onRehydrateStorage: () => (state) => {
         if (!state) return;
+        if (!state.equipped) {
+          state.equipped = { ...INITIAL_STATE.equipped };
+        } else {
+          state.equipped = { ...INITIAL_STATE.equipped, ...state.equipped };
+        }
         if (typeof state.playerHp !== 'number') state.playerHp = REALMS[state.realmId ?? 0]?.baseHp ?? 120;
         if (typeof state.healPills !== 'number') state.healPills = 3;
         if (typeof state.autoHeal !== 'boolean') state.autoHeal = false;
@@ -2295,7 +3459,23 @@ export const useGameStore = create<GameState>()(
         if (typeof state.ores !== 'number') state.ores = 2;
         if (typeof state.forgeCount !== 'number') state.forgeCount = 0;
         if (!Array.isArray(state.unlockedSkills)) state.unlockedSkills = ['qinglian'];
-        if (!state.skillCooldowns) state.skillCooldowns = { qinglian: 0, thunder: 0, spirit_surge: 0, wanjian: 0 };
+        if (!state.skillLevels) {
+          state.skillLevels = { ...INITIAL_STATE.skillLevels };
+        } else {
+          state.skillLevels = { ...INITIAL_STATE.skillLevels, ...state.skillLevels };
+        }
+        if (!state.skillCooldowns) {
+          state.skillCooldowns = { ...INITIAL_STATE.skillCooldowns };
+        } else {
+          state.skillCooldowns = { ...INITIAL_STATE.skillCooldowns, ...state.skillCooldowns };
+        }
+        if (!Array.isArray(state.skillLoadouts) || state.skillLoadouts.length !== 2) {
+          const fallback = state.unlockedSkills.slice(0, 4);
+          state.skillLoadouts = [fallback.length > 0 ? fallback : ['qinglian'], fallback.length > 0 ? [...fallback] : ['qinglian']];
+        }
+        if (state.activeLoadoutIndex !== 0 && state.activeLoadoutIndex !== 1) state.activeLoadoutIndex = 0;
+        if (!state.enemyDebuffs) state.enemyDebuffs = { armorBreakTimer: 0, shockTimer: 0 };
+        if (typeof state.taijiBuffTimer !== 'number') state.taijiBuffTimer = 0;
         if (typeof state.autoCastSkills !== 'boolean') state.autoCastSkills = true;
         if (!state.activeCraft) state.activeCraft = 'fishing';
         if (typeof state.craftProgress !== 'number') state.craftProgress = 0;
@@ -2314,6 +3494,13 @@ export const useGameStore = create<GameState>()(
         if (!state.slackingMode) state.slackingMode = 'sleep';
         if (state.cloneSlackingMode === undefined) state.cloneSlackingMode = null;
         if (state.daoPath === undefined) state.daoPath = null;
+        if (!state.daoPathLevels) {
+          state.daoPathLevels = { ...INITIAL_STATE.daoPathLevels };
+        } else {
+          state.daoPathLevels = { ...INITIAL_STATE.daoPathLevels, ...state.daoPathLevels };
+        }
+        if (typeof state.pillFuryTimer !== 'number') state.pillFuryTimer = 0;
+        if (typeof state.daoCastCounter !== 'number') state.daoCastCounter = 0;
         if (!Array.isArray(state.fishCodex)) state.fishCodex = [];
         if (typeof state.sweeperPoints !== 'number') state.sweeperPoints = 0;
         if (state.petQuip === undefined) state.petQuip = null;
@@ -2330,7 +3517,27 @@ export const useGameStore = create<GameState>()(
         if (typeof state.bgmVolume !== 'number') state.bgmVolume = 0.35;
         if (typeof state.sfxVolume !== 'number') state.sfxVolume = 0.7;
         if (typeof state.barOpacity !== 'number') state.barOpacity = 0.94;
+        if (!state.barAnchor) state.barAnchor = 'bottom';
+        if (![0.85, 1, 1.15].includes(state.barScale)) state.barScale = 1;
+        if (typeof state.barDisplayIndex !== 'number') state.barDisplayIndex = 0;
+        state.barClickThrough = false;
+        if (typeof state.daoName !== 'string' || !state.daoName.trim()) state.daoName = '青云散人';
+        if (state.cultivatorGender !== 'male' && state.cultivatorGender !== 'female') state.cultivatorGender = 'male';
+        if (!Array.isArray(state.destinies)) state.destinies = [];
+        if (!Array.isArray(state.pendingDestinyChoices)) state.pendingDestinyChoices = [];
+        if (state.merchantOffer === undefined) state.merchantOffer = null;
+        if (typeof state.isTreasureGoblin !== 'boolean') state.isTreasureGoblin = false;
+        if (typeof state.goblinTimer !== 'number') state.goblinTimer = 0;
+        if (typeof state.lastPetPokeAt !== 'number') state.lastPetPokeAt = 0;
+        if (!state.autoMeltFilter) state.autoMeltFilter = 'off';
+        if (typeof state.maxSingleHit !== 'number') state.maxSingleHit = 0;
+        if (typeof state.totalPlaySeconds !== 'number') state.totalPlaySeconds = 0;
         if (typeof state.onboardingStep !== 'number') state.onboardingStep = 0;
+        if (typeof state.focusActive !== 'boolean') state.focusActive = false;
+        if (typeof state.focusDurationMin !== 'number') state.focusDurationMin = 25;
+        if (typeof state.focusCompletedCount !== 'number') state.focusCompletedCount = 0;
+        if (state.focusEndsAt === undefined) state.focusEndsAt = null;
+        if (state.focusReport === undefined) state.focusReport = null;
         if (!SECRET_GROUNDS.some((g) => g.id === state.groundId)) state.groundId = SECRET_GROUNDS[0].id;
 
         soundEngine.setMuted(Boolean(state.muted));

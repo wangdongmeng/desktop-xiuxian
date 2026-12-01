@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Backpack,
+  Clock,
   Compass,
   Crown,
   FastForward,
@@ -12,6 +13,7 @@ import {
   Home,
   Leaf,
   Lock,
+  Maximize2,
   Minimize2,
   PanelBottom,
   Pause,
@@ -29,10 +31,13 @@ import {
 } from 'lucide-react';
 import {
   ACHIEVEMENTS,
+  ALL_EQUIP_SLOTS,
   CRAFT_META,
   DAO_PATHS,
+  DESTINY_TALENTS,
   ENDINGS,
   FISH_CODEX,
+  getActiveSkillCombos,
   PETS,
   RARITY_META,
   REALMS,
@@ -62,8 +67,19 @@ import {
   locToastMsg,
   t,
 } from '../game/i18n';
-import { computeStats, getUpgradeCost, isGroundUnlocked, useGameStore } from '../game/store';
+import {
+  computeStats,
+  getDaoUpgradeCost,
+  getEnhanceCost,
+  getUpgradeCost,
+  isGroundUnlocked,
+  MAX_DAO_LEVEL,
+  MAX_ENHANCE_LEVEL,
+  useGameStore,
+} from '../game/store';
 import { CraftType, EquipSlot, ExploreRoute, FloatingText, GameSpeed, SlackingMode } from '../game/types';
+import { AchievementsModal } from './AchievementsModal';
+import { AmbientInkOverlay } from './AmbientInkOverlay';
 import { BattleStage } from './BattleStage';
 import { CompanionsPanel } from './CompanionsPanel';
 import { CultivatorAvatar } from './CultivatorAvatar';
@@ -71,6 +87,8 @@ import { EncounterModal } from './EncounterModal';
 import { IsometricCaveCanvas } from './IsometricCaveCanvas';
 import { OnboardingBar } from './OnboardingBar';
 import { SettingsModal } from './SettingsModal';
+import { SkillTreeModal } from './SkillTreeModal';
+import { StatsModal } from './StatsModal';
 import { TribulationOverlay } from './TribulationOverlay';
 
 interface Props {
@@ -83,7 +101,7 @@ type TabKey = 'battle' | 'bag' | 'crafts' | 'cave' | 'pets';
 export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
   const state = useGameStore();
   const locale = state.locale ?? 'zh';
-  const { realm, qiPerSec, atk, maxHp, critChance, petBreakBonus } = computeStats(state);
+  const { realm, qiPerSec, atk, maxHp, critChance, petBreakBonus, equipSetBonus } = computeStats(state);
   const realmLoc = locRealm(realm, locale);
   const lowHp = state.playerHp / maxHp < 0.45;
 
@@ -94,8 +112,39 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
   const [floats, setFloats] = useState<FloatingText[]>([]);
   const [showEncounter, setShowEncounter] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showFocusModal, setShowFocusModal] = useState(false);
+  const [showMerchantModal, setShowMerchantModal] = useState(false);
+  const [showSkillTree, setShowSkillTree] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
+  const [showStatsModal, setShowStatsModal] = useState(false);
+  const [editingDaoName, setEditingDaoName] = useState(false);
+  const [daoNameDraft, setDaoNameDraft] = useState('');
+  const [focusRemainSec, setFocusRemainSec] = useState(0);
   const [activationInput, setActivationInput] = useState('');
+  const [craftQtyMode, setCraftQtyMode] = useState<'1' | '5' | '10' | 'max' | 'custom'>('1');
+  const [craftCustomQty, setCraftCustomQty] = useState<number>(1);
   const demoMode = isDemoLocked(state.fullUnlocked);
+
+  useEffect(() => {
+    if (!state.focusActive || !state.focusEndsAt) {
+      setFocusRemainSec(0);
+      return;
+    }
+    const sync = () => {
+      const rem = Math.max(0, Math.ceil((state.focusEndsAt! - Date.now()) / 1000));
+      setFocusRemainSec(rem);
+      if (rem <= 0) state.checkFocusComplete();
+    };
+    sync();
+    const iv = setInterval(sync, 1000);
+    return () => clearInterval(iv);
+  }, [state.focusActive, state.focusEndsAt, state.checkFocusComplete]);
+
+  const formatClock = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   useEffect(() => {
     tabBodyRef.current?.scrollTo({ top: 0 });
@@ -161,6 +210,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
           backgroundPosition: 'center',
         }}
       >
+        <AmbientInkOverlay />
         <TribulationOverlay
           active={tribulation.active}
           result={tribulation.result}
@@ -237,6 +287,15 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                 <span>{locale === 'zh' ? '试玩版·激活' : 'Demo · Unlock'}</span>
               </button>
             )}
+            {state.merchantOffer && (
+              <button
+                type="button"
+                onClick={() => setShowMerchantModal(true)}
+                className="px-2.5 py-1.5 rounded-lg bg-cinnabar-600 hover:bg-cinnabar-500 text-paper-50 text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 animate-pulse shadow-sm"
+              >
+                <span>🏮 {locale === 'zh' ? '云游黑市' : 'Merchant'}</span>
+              </button>
+            )}
             {state.pendingEncounter && (
               <button
                 type="button"
@@ -249,11 +308,46 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
             )}
             <button
               type="button"
+              onClick={() => setShowFocusModal(true)}
+              title={
+                locale === 'zh'
+                  ? '闭关番茄钟：专注工作/学习，期间吐纳 +25%，出关获大顿悟！'
+                  : 'Pomodoro Focus Retreat: +25% Qi/s & huge rewards on completion!'
+              }
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 whitespace-nowrap shrink-0 shadow-xs border transition ${
+                state.focusActive
+                  ? 'bg-amber-50 border-gold-500 text-gold-700 font-mono font-bold'
+                  : 'bg-paper-100 hover:bg-paper-200 border-paper-300 text-ink-800'
+              }`}
+            >
+              <Clock className={`w-3.5 h-3.5 shrink-0 ${state.focusActive ? 'text-cinnabar-600 animate-pulse' : 'text-jade-600'}`} />
+              <span>
+                {state.focusActive
+                  ? formatClock(focusRemainSec)
+                  : locale === 'zh'
+                    ? '闭关'
+                    : 'Focus'}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={onSwitchToBar}
               className="px-2.5 py-1.5 rounded-lg bg-jade-600 hover:bg-jade-500 text-paper-50 text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm transition"
             >
               <PanelBottom className="w-3.5 h-3.5 shrink-0" />
               <span>{t(locale, 'barModeBtn')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAchievements(true)}
+              className="p-1.5 rounded-lg hover:bg-paper-200 text-gold-600 transition relative"
+              title={
+                locale === 'zh'
+                  ? `仙途成就殿与战绩统计（${state.unlockedAchievements.length}/${ACHIEVEMENTS.length}）`
+                  : `Achievements (${state.unlockedAchievements.length}/${ACHIEVEMENTS.length})`
+              }
+            >
+              <Award className="w-4 h-4" />
             </button>
             <button
               type="button"
@@ -291,6 +385,14 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                 </button>
                 <button
                   type="button"
+                  onClick={() => window.electronAPI?.toggleMaximize?.()}
+                  className="p-1.5 rounded-lg hover:bg-paper-200 text-ink-700 transition"
+                  title="放大 / 还原窗口（也可拖拽窗口边缘自由缩放）"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => window.electronAPI?.close()}
                   className="p-1.5 rounded-lg hover:bg-cinnabar-100 hover:text-cinnabar-600 text-ink-700 transition"
                   title="退出"
@@ -305,17 +407,85 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
         {/* Main Content */}
         <div className="flex-1 min-h-0 p-4 grid grid-cols-12 gap-4">
           {/* Left Column: Cultivation & Stats */}
-          <aside className="col-span-4 rounded-xl bg-paper-50/90 backdrop-blur-sm border border-paper-300/80 p-4 flex flex-col justify-between shadow-sm">
+          <aside className="col-span-4 min-h-0 overflow-y-auto rounded-xl bg-paper-50/90 backdrop-blur-sm border border-paper-300/80 p-3.5 flex flex-col justify-between gap-2 shadow-sm">
             <div className="flex flex-col items-center">
+              {/* Custom Daoist Nameplate & Quick Gender Switch */}
+              <div className="mb-1 flex items-center justify-center gap-1.5 w-full">
+                {editingDaoName ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      state.setDaoName(daoNameDraft);
+                      setEditingDaoName(false);
+                    }}
+                    className="flex items-center gap-1"
+                  >
+                    <input
+                      type="text"
+                      maxLength={12}
+                      autoFocus
+                      value={daoNameDraft}
+                      onChange={(e) => setDaoNameDraft(e.target.value)}
+                      onBlur={() => {
+                        if (daoNameDraft.trim()) state.setDaoName(daoNameDraft);
+                        setEditingDaoName(false);
+                      }}
+                      className="w-28 px-2 py-0.5 rounded-md border border-jade-600 bg-paper-50 text-xs font-serif font-bold text-ink-900 text-center focus:outline-none"
+                    />
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDaoNameDraft(state.daoName || '青云散人');
+                      setEditingDaoName(true);
+                    }}
+                    title={locale === 'zh' ? '点击修改自定义道号' : 'Click to edit Daoist Title'}
+                    className="px-2 py-0.5 rounded-md hover:bg-paper-200/80 text-xs font-serif font-bold text-ink-800 flex items-center gap-1 transition"
+                  >
+                    <span>「{state.daoName || '青云散人'}」</span>
+                    <span className="text-[10px] text-ink-400">✎</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    state.setCultivatorGender(state.cultivatorGender === 'female' ? 'male' : 'female')
+                  }
+                  title={locale === 'zh' ? '一键切换男修 / 女修水墨立绘' : 'Switch Male / Female Cultivator'}
+                  className="px-1.5 py-0.5 rounded-md bg-paper-200/80 hover:bg-paper-300/80 border border-paper-300 text-[10px] font-serif text-ink-700 transition whitespace-nowrap"
+                >
+                  {state.cultivatorGender === 'female'
+                    ? locale === 'zh'
+                      ? '女修'
+                      : '♀'
+                    : locale === 'zh'
+                      ? '男修'
+                      : '♂'}
+                </button>
+              </div>
+
               <div className="flex items-center gap-1.5">
                 <div className="px-2.5 py-0.5 rounded-full bg-paper-200/80 border border-paper-300 text-[11px] font-serif text-ink-700">
                   {realmLoc.stage}
                 </div>
-                {state.daoPath && (
-                  <div className="px-2 py-0.5 rounded-full bg-gold-100 border border-gold-500/50 text-[10px] font-serif font-bold text-gold-600">
-                    {locDaoPath(DAO_PATHS.find((p) => p.id === state.daoPath) ?? DAO_PATHS[0], locale).name}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('cave');
+                    setTimeout(() => {
+                      document.getElementById('dao-paths-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 60);
+                  }}
+                  title={locale === 'zh' ? '点击前往【洞府 · 五大本命流派】修炼进阶' : 'Open Dao Paths & Mastery'}
+                  className="px-2 py-0.5 rounded-full bg-gold-100 hover:bg-gold-200/90 border border-gold-500/60 text-[10px] font-serif font-bold text-gold-700 transition cursor-pointer"
+                >
+                  {state.daoPath
+                    ? `${locDaoPath(DAO_PATHS.find((p) => p.id === state.daoPath) ?? DAO_PATHS[0], locale).name} · ${state.daoPathLevels?.[state.daoPath] ?? 1}重`
+                    : locale === 'zh'
+                      ? '择定流派 →'
+                      : 'Choose Path →'}
+                </button>
               </div>
               <h2 className="mt-1 font-serif text-2xl font-bold text-ink-900 tracking-wide">{realmLoc.name}</h2>
 
@@ -344,6 +514,29 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   ? `${t(locale, 'cloneTag')}${SLACKING_META[state.cloneSlackingMode].emoji}`
                   : ''}
               </p>
+
+              {/* Active Destiny Talents Badges */}
+              {(state.destinies?.length ?? 0) > 0 && (
+                <div className="mt-1.5 flex flex-wrap justify-center gap-1 max-w-full max-h-11 overflow-y-auto px-0.5">
+                  {state.destinies.map((dId) => {
+                    const def = DESTINY_TALENTS.find((d) => d.id === dId);
+                    if (!def) return null;
+                    return (
+                      <span
+                        key={dId}
+                        title={`${def.name}（${def.tag}）：${def.desc}`}
+                        className={`px-1.5 py-0.5 rounded border text-[9px] font-serif font-bold cursor-help ${
+                          def.tier === 'legendary'
+                            ? 'bg-amber-50 border-gold-500/70 text-gold-700'
+                            : 'bg-jade-50 border-jade-500/60 text-jade-700'
+                        }`}
+                      >
+                        ✦ {def.name}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Qi Progress */}
               <div className="w-full mt-3">
@@ -400,20 +593,34 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
               </div>
             </div>
 
-            {/* Stats Summary */}
-            <div className="mt-3 pt-3 border-t border-paper-300/70 grid grid-cols-3 gap-1.5 text-center">
-              <div className="p-2 rounded-lg bg-paper-100/90">
-                <div className="text-[10px] text-ink-500 whitespace-nowrap">{t(locale, 'statQi')}</div>
-                <div className="font-bold text-sm text-jade-600 whitespace-nowrap">+{qiPerSec}</div>
-              </div>
-              <div className="p-2 rounded-lg bg-paper-100/90">
-                <div className="text-[10px] text-ink-500 whitespace-nowrap">{t(locale, 'statAtk')}</div>
-                <div className="font-bold text-sm text-cinnabar-600 whitespace-nowrap">{atk}</div>
-              </div>
-              <div className="p-2 rounded-lg bg-paper-100/90">
-                <div className="text-[10px] text-ink-500 whitespace-nowrap">{t(locale, 'statCrit')}</div>
-                <div className="font-bold text-sm text-gold-600 whitespace-nowrap">{critChance}%</div>
-              </div>
+            {/* Stats Summary (Click to open full Defense / Dodge / Combat Stats Sheet!) */}
+            <div className="pt-2 border-t border-paper-300/70 space-y-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowStatsModal(true)}
+                title={locale === 'zh' ? '点击查看防御减伤、身法闪避、吸血反伤等完整属性' : 'Click for full Defense, Dodge & Combat Stats'}
+                className="w-full grid grid-cols-3 gap-1.5 text-center group cursor-pointer"
+              >
+                <div className="p-1.5 rounded-lg bg-paper-100/90 group-hover:bg-paper-200/80 transition">
+                  <div className="text-[10px] text-ink-500 whitespace-nowrap">{t(locale, 'statQi')}</div>
+                  <div className="font-bold text-xs text-jade-600 whitespace-nowrap">+{qiPerSec}</div>
+                </div>
+                <div className="p-1.5 rounded-lg bg-paper-100/90 group-hover:bg-paper-200/80 transition">
+                  <div className="text-[10px] text-ink-500 whitespace-nowrap">{t(locale, 'statAtk')}</div>
+                  <div className="font-bold text-xs text-cinnabar-600 whitespace-nowrap">{atk}</div>
+                </div>
+                <div className="p-1.5 rounded-lg bg-paper-100/90 group-hover:bg-paper-200/80 transition">
+                  <div className="text-[10px] text-ink-500 whitespace-nowrap">{t(locale, 'statCrit')}</div>
+                  <div className="font-bold text-xs text-gold-600 whitespace-nowrap">{critChance}%</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStatsModal(true)}
+                className="w-full py-1 rounded-lg bg-paper-100/80 hover:bg-paper-200/90 border border-paper-300/70 text-[10px] font-serif font-medium text-ink-600 hover:text-ink-900 transition"
+              >
+                📜 {locale === 'zh' ? '查看防御 / 闪避 / 完整属性详录 ↗' : 'View Defense, Dodge & Full Stats ↗'}
+              </button>
             </div>
           </aside>
 
@@ -534,10 +741,10 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                     </button>
                   </div>
 
-                  {/* Skills & Guardian Boss Row */}
+                  {/* Skills Loadout, Tree & Guardian Boss Row */}
                   <div className="rounded-xl bg-paper-100/90 border border-paper-300/80 p-3">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-serif font-bold text-xs text-ink-800">{t(locale, 'skillsTitle')}</span>
                         <label className="text-[11px] text-ink-500 flex items-center gap-1 cursor-pointer">
                           <input
@@ -548,6 +755,36 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                           />
                           {t(locale, 'autoCast')}
                         </label>
+                        {/* Preset 1 / 2 Quick Toggle */}
+                        <div className="flex rounded-md bg-paper-200/90 border border-paper-300 p-0.5 text-[10px]">
+                          {([0, 1] as const).map((idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => state.switchSkillLoadout(idx)}
+                              className={`px-1.5 py-0.5 rounded font-serif font-bold transition whitespace-nowrap ${
+                                (state.activeLoadoutIndex ?? 0) === idx
+                                  ? 'bg-ink-900 text-paper-50'
+                                  : 'text-ink-600 hover:text-ink-900'
+                              }`}
+                            >
+                              {idx === 0
+                                ? locale === 'zh'
+                                  ? '刷本'
+                                  : 'Farm'
+                                : locale === 'zh'
+                                  ? '妖王'
+                                  : 'Boss'}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowSkillTree(true)}
+                          className="px-2 py-0.5 rounded-md bg-jade-600 hover:bg-jade-500 text-paper-50 text-[10px] font-serif font-bold whitespace-nowrap transition shadow-2xs"
+                        >
+                          🌳 {locale === 'zh' ? '神通树/配招' : 'Skill Tree'}
+                        </button>
                       </div>
 
                       {state.isBossFight || state.isTowerFight ? (
@@ -588,50 +825,103 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-4 gap-2">
-                      {SKILLS.map((sk) => {
-                        const skLoc = locSkill(sk, locale);
-                        const unlocked = state.unlockedSkills.includes(sk.id);
-                        const cd = state.skillCooldowns[sk.id] ?? 0;
-                        const ready = unlocked && cd <= 0;
-                        return (
-                          <button
-                            key={sk.id}
-                            type="button"
-                            title={skLoc.desc}
-                            onClick={() => {
-                              if (!unlocked) {
-                                const res = state.unlockSkill(sk.id);
-                                showToast(res.msg);
-                              } else {
-                                state.castSkill(sk.id);
+                    {(() => {
+                      const activeBar = state.skillLoadouts?.[state.activeLoadoutIndex ?? 0] ?? ['qinglian'];
+                      const activeCombos = getActiveSkillCombos(activeBar);
+                      return (
+                        <>
+                          <div className="grid grid-cols-4 gap-2">
+                            {[0, 1, 2, 3].map((slotIdx) => {
+                              const skId = activeBar[slotIdx];
+                              const sk = skId ? SKILLS.find((x) => x.id === skId) : null;
+                              if (!sk) {
+                                return (
+                                  <button
+                                    key={`empty_${slotIdx}`}
+                                    type="button"
+                                    onClick={() => setShowSkillTree(true)}
+                                    className="p-2 rounded-lg border border-dashed border-paper-300 bg-paper-200/40 hover:border-jade-500 hover:bg-paper-100 text-center transition"
+                                  >
+                                    <div className="text-xs font-serif text-ink-400">
+                                      + {locale === 'zh' ? '配置神通' : 'Equip'}
+                                    </div>
+                                    <div className="text-[9px] text-ink-400 mt-0.5">
+                                      {locale === 'zh' ? '打开神通树' : 'Open Tree'}
+                                    </div>
+                                  </button>
+                                );
                               }
-                            }}
-                            className={`p-2 rounded-lg border text-left transition relative overflow-hidden ${
-                              !unlocked
-                                ? 'bg-paper-200/70 border-paper-300 text-ink-500 hover:border-gold-500'
-                                : ready
-                                  ? 'bg-paper-50 border-jade-600/70 hover:bg-jade-100/50 shadow-xs'
-                                  : 'bg-paper-200/60 border-paper-300/70 text-ink-500'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between text-xs font-serif font-bold text-ink-900">
-                              <span className="truncate">{skLoc.name}</span>
-                              {unlocked && cd > 0 && (
-                                <span className="text-[10px] font-mono text-cinnabar-600 shrink-0">{Math.ceil(cd)}s</span>
+                              const skLoc = locSkill(sk, locale);
+                              const skLv = state.skillLevels?.[sk.id] ?? 1;
+                              const cd = state.skillCooldowns[sk.id] ?? 0;
+                              const ready = cd <= 0;
+                              return (
+                                <button
+                                  key={sk.id}
+                                  type="button"
+                                  title={`${skLoc.desc}${skLv > 1 ? `（第 ${skLv} 重：威力 +${(skLv - 1) * 18}%）` : ''}`}
+                                  onClick={() => state.castSkill(sk.id)}
+                                  className={`p-2 rounded-lg border text-left transition relative overflow-hidden ${
+                                    ready
+                                      ? sk.isUltimate
+                                        ? 'bg-amber-50 border-cinnabar-500 hover:bg-amber-100/80 shadow-xs'
+                                        : 'bg-paper-50 border-jade-600/70 hover:bg-jade-100/50 shadow-xs'
+                                      : 'bg-paper-200/60 border-paper-300/70 text-ink-500'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between text-xs font-serif font-bold text-ink-900 gap-1">
+                                    <span className="truncate">{skLoc.name}</span>
+                                    {cd > 0 ? (
+                                      <span className="text-[10px] font-mono text-cinnabar-600 shrink-0">
+                                        {Math.ceil(cd)}s
+                                      </span>
+                                    ) : (
+                                      <span className="text-[9px] font-mono text-jade-700 shrink-0">
+                                        {skLv}重
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="mt-0.5 text-[10px] text-ink-500 truncate">
+                                    {ready ? sk.roleTag : t(locale, 'skillCd')}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {(activeCombos.length > 0 ||
+                            (state.enemyDebuffs?.armorBreakTimer ?? 0) > 0 ||
+                            (state.enemyDebuffs?.shockTimer ?? 0) > 0 ||
+                            (state.taijiBuffTimer ?? 0) > 0) && (
+                            <div className="mt-2 flex items-center gap-1.5 flex-wrap text-[10px]">
+                              {activeCombos.map((c) => (
+                                <span
+                                  key={c.id}
+                                  title={c.desc}
+                                  className="px-1.5 py-0.5 rounded bg-amber-50 border border-gold-500/60 text-gold-700 font-serif font-bold cursor-help"
+                                >
+                                  ✦ 合击·{c.name}
+                                </span>
+                              ))}
+                              {(state.enemyDebuffs?.armorBreakTimer ?? 0) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-cinnabar-100 text-cinnabar-600 font-bold">
+                                  破甲 {Math.ceil(state.enemyDebuffs.armorBreakTimer)}s
+                                </span>
+                              )}
+                              {(state.enemyDebuffs?.shockTimer ?? 0) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-bold">
+                                  感电 {Math.ceil(state.enemyDebuffs.shockTimer)}s
+                                </span>
+                              )}
+                              {(state.taijiBuffTimer ?? 0) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-gold-100 text-gold-700 font-bold">
+                                  乾坤阵+35% {Math.ceil(state.taijiBuffTimer)}s
+                                </span>
                               )}
                             </div>
-                            <div className="mt-0.5 text-[10px] text-ink-500 truncate">
-                              {unlocked
-                                ? ready
-                                  ? t(locale, 'skillClick')
-                                  : t(locale, 'skillCd')
-                                : t(locale, 'skillUnlock', { cost: sk.unlockCost })}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   {/* Secret Grounds Selector + 3 Explore Routes */}
@@ -779,50 +1069,119 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
 
               {tab === 'bag' && (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-3 gap-3">
-                    {(['sword', 'talisman', 'robe'] as EquipSlot[]).map((slot) => {
+                  {/* 4/8-Piece Rarity Set Resonance Banner + Paper-Doll Quick Button */}
+                  <div
+                    className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs flex-wrap ${
+                      equipSetBonus.tier !== 'none'
+                        ? 'bg-amber-50/90 border-gold-500/70 text-gold-700'
+                        : 'bg-paper-100/80 border-paper-300/70 text-ink-500'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-serif font-bold">
+                        {equipSetBonus.tier !== 'none'
+                          ? `✦ 套装共鸣：【${equipSetBonus.name}】`
+                          : locale === 'zh'
+                            ? '✦ 八格仙装共鸣：穿齐 4件 / 8件 灵/玄/仙品激活套装加成'
+                            : '✦ Set Bonus: Equip 4 / 8 Spirit+ items'}
+                      </span>
+                      {equipSetBonus.tier !== 'none' && (
+                        <span className="text-[11px] font-bold text-cinnabar-600 whitespace-nowrap">
+                          攻/灵+{equipSetBonus.atkPct}% · 暴+{equipSetBonus.critBonus}% · 闪+{equipSetBonus.dodgeBonus}%
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowStatsModal(true)}
+                      className="px-2.5 py-1 rounded-lg bg-ink-900 hover:bg-ink-800 text-paper-50 text-[11px] font-serif font-bold whitespace-nowrap transition"
+                    >
+                      🧘 {locale === 'zh' ? '人形装备与属性视图' : 'Paper-Doll View'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2">
+                    {ALL_EQUIP_SLOTS.map((slot) => {
                       const item = state.equipped[slot];
                       const meta = item ? RARITY_META[item.rarity] : null;
-                      const SlotIcon = slot === 'sword' ? Swords : slot === 'talisman' ? Sparkles : Shield;
+                      const slotEmoji: Record<EquipSlot, string> = {
+                        crown: '👑',
+                        sword: '⚔️',
+                        necklace: '📿',
+                        talisman: '🧿',
+                        robe: '👘',
+                        bracer: '🛡️',
+                        pants: '👖',
+                        ring: '💍',
+                      };
                       return (
                         <div
                           key={slot}
-                          className={`p-3 rounded-xl border ${
+                          className={`p-2.5 rounded-xl border ${
                             meta ? `${meta.bgClass} ${meta.borderClass}` : 'bg-paper-100/70 border-paper-300/70'
                           }`}
                         >
-                          <div className="flex items-center justify-between text-xs text-ink-500">
+                          <div className="flex items-center justify-between text-[11px] text-ink-500">
                             <span className="flex items-center gap-1 whitespace-nowrap">
-                              <SlotIcon className="w-3.5 h-3.5 shrink-0" /> {locSlot(slot, SLOT_LABEL[slot], locale)}
+                              <span>{slotEmoji[slot]}</span> {locSlot(slot, SLOT_LABEL[slot], locale)}
                             </span>
-                            {meta && <span className={`font-bold whitespace-nowrap ${meta.colorClass}`}>{locRarity(item!.rarity, meta.label, locale)}</span>}
+                            {meta && (
+                              <span className={`font-bold whitespace-nowrap ${meta.colorClass}`}>
+                                {locRarity(item!.rarity, meta.label, locale)}
+                              </span>
+                            )}
                           </div>
                           {item ? (
-                            <div className="mt-1.5">
-                              <div className={`font-serif font-bold text-sm ${meta?.colorClass}`}>
-                                {locArtifactName(item.name, locale)}
-                              </div>
-                              <div className="mt-1 text-[11px] text-ink-700 space-y-0.5">
-                                <div>
-                                  {locale === 'zh'
-                                    ? `攻击 +${item.atkBonus} · 吐纳 +${item.qiRateBonus}%`
-                                    : `ATK +${item.atkBonus} · Qi +${item.qiRateBonus}%`}
-                                </div>
-                                <div>{locale === 'zh' ? `会心 +${item.critBonus}%` : `Crit +${item.critBonus}%`}</div>
-                                {item.affix && (
-                                  <div
-                                    className="mt-1 inline-block px-1.5 py-0.5 rounded bg-ink-900/90 text-gold-100 text-[10px] font-medium"
-                                    title={locAffix(item.affix, locale).desc}
-                                  >
-                                    {locale === 'zh'
-                                      ? `词条·${item.affix.name}`
-                                      : `Affix: ${locAffix(item.affix, locale).name}`}
-                                  </div>
+                            <div className="mt-1">
+                              <div className={`font-serif font-bold text-xs flex items-center gap-1 ${meta?.colorClass}`}>
+                                <span className="truncate">{locArtifactName(item.name, locale)}</span>
+                                {(item.enhanceLevel ?? 0) > 0 && (
+                                  <span className="px-1 rounded bg-gold-600 text-paper-50 text-[9px] font-mono shrink-0">
+                                    +{item.enhanceLevel}
+                                  </span>
                                 )}
+                              </div>
+                              <div className="mt-1 text-[10px] text-ink-700 flex flex-wrap gap-x-1.5 gap-y-0.5">
+                                <span>攻+{item.atkBonus}</span>
+                                {(item.defBonus ?? 0) > 0 && <span className="text-jade-700">防+{item.defBonus}</span>}
+                                <span>灵+{item.qiRateBonus}%</span>
+                                <span>暴+{item.critBonus}%</span>
+                                {(item.dodgeBonus ?? 0) > 0 && <span className="text-sky-700">闪+{item.dodgeBonus}%</span>}
+                              </div>
+                              {item.affix && (
+                                <div
+                                  className="mt-1 inline-block px-1.5 py-0.2 rounded bg-ink-900/90 text-gold-100 text-[9px] font-medium"
+                                  title={locAffix(item.affix, locale).desc}
+                                >
+                                  ★ {item.affix.name}
+                                </div>
+                              )}
+                              <div className="mt-1.5 pt-1 border-t border-paper-300/60 flex gap-1">
+                                <button
+                                  type="button"
+                                  disabled={state.ores < 3 || state.stones < 80}
+                                  onClick={() => showToast(state.reforgeAffix(slot).msg)}
+                                  title="消耗 玄铁×3 + 灵石×80 洗炼词条"
+                                  className={`flex-1 py-0.5 rounded text-[9px] font-serif font-bold transition ${
+                                    state.ores >= 3 && state.stones >= 80
+                                      ? 'bg-paper-50 hover:bg-gold-100 border border-gold-500/60 text-gold-700'
+                                      : 'bg-paper-200/70 text-ink-400 cursor-not-allowed'
+                                  }`}
+                                >
+                                  🎲 洗炼
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => showToast(state.enhanceEquipped(slot).msg)}
+                                  title="强化当前部位装备"
+                                  className="flex-1 py-0.5 rounded text-[9px] font-serif font-bold bg-paper-50 hover:bg-cinnabar-100 border border-cinnabar-500/50 text-cinnabar-600 transition"
+                                >
+                                  ✦ 强化
+                                </button>
                               </div>
                             </div>
                           ) : (
-                            <div className="mt-3 text-xs text-ink-500">{t(locale, 'notEquipped')}</div>
+                            <div className="mt-2.5 text-[11px] text-ink-400">{t(locale, 'notEquipped')}</div>
                           )}
                         </div>
                       );
@@ -830,7 +1189,35 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   </div>
 
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className="text-xs text-ink-500">{t(locale, 'bagCount', { n: state.inventory.length })}</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs text-ink-500">{t(locale, 'bagCount', { n: state.inventory.length })}</span>
+                      {/* Auto-Melt Filter */}
+                      <div className="flex items-center gap-1 text-[10px] bg-paper-200/70 px-1.5 py-0.5 rounded-lg border border-paper-300">
+                        <span className="text-ink-600 font-medium">
+                          {locale === 'zh' ? '自动熔炼:' : 'Auto-Melt:'}
+                        </span>
+                        {(
+                          [
+                            { k: 'off', zh: '关', en: 'Off' },
+                            { k: 'common', zh: '凡品', en: 'Common' },
+                            { k: 'spirit', zh: '≤灵品', en: '≤Spirit' },
+                          ] as const
+                        ).map((f) => (
+                          <button
+                            key={f.k}
+                            type="button"
+                            onClick={() => state.setAutoMeltFilter(f.k)}
+                            className={`px-1.5 py-0.5 rounded font-bold transition ${
+                              (state.autoMeltFilter ?? 'off') === f.k
+                                ? 'bg-ink-900 text-paper-50'
+                                : 'text-ink-600 hover:text-ink-900'
+                            }`}
+                          >
+                            {locale === 'zh' ? f.zh : f.en}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="flex gap-1.5 flex-wrap">
                       <button
                         type="button"
@@ -905,13 +1292,24 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                   </button>
                                 </div>
                               </div>
-                              <div className="mt-0.5 font-serif font-bold text-sm text-ink-900 truncate">
-                                {locArtifactName(item.name, locale)}
+                              <div className="mt-0.5 font-serif font-bold text-sm text-ink-900 flex items-center gap-1">
+                                <span className="truncate">{locArtifactName(item.name, locale)}</span>
+                                {(item.enhanceLevel ?? 0) > 0 && (
+                                  <span className="px-1 rounded bg-gold-600 text-paper-50 text-[9px] font-mono shrink-0">
+                                    +{item.enhanceLevel}
+                                  </span>
+                                )}
                               </div>
                               <div className="mt-1 text-[11px] text-ink-700 flex flex-wrap gap-x-1.5 gap-y-0.5">
                                 <span className="whitespace-nowrap">{locale === 'zh' ? '攻' : 'ATK'}+{item.atkBonus}</span>
+                                {(item.defBonus ?? 0) > 0 && (
+                                  <span className="whitespace-nowrap text-jade-700">{locale === 'zh' ? '防' : 'DEF'}+{item.defBonus}</span>
+                                )}
                                 <span className="whitespace-nowrap">{locale === 'zh' ? '灵' : 'Qi'}+{item.qiRateBonus}%</span>
                                 <span className="whitespace-nowrap">{locale === 'zh' ? '暴' : 'Crit'}+{item.critBonus}%</span>
+                                {(item.dodgeBonus ?? 0) > 0 && (
+                                  <span className="whitespace-nowrap text-sky-700">{locale === 'zh' ? '闪' : 'Dod'}+{item.dodgeBonus}%</span>
+                                )}
                               </div>
                               {item.affix && (
                                 <div
@@ -1088,31 +1486,218 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                     </div>
                   </div>
 
-                  {/* Artifact Forging Furnace */}
-                  <div className="p-3.5 rounded-xl bg-paper-100/90 border border-paper-300/80 flex items-center justify-between gap-4">
-                    <div>
-                      <h3 className="font-serif font-bold text-sm text-ink-900 flex items-center gap-1.5">
-                        <Hammer className="w-4 h-4 text-gold-600" /> {t(locale, 'forgeTitle')}
-                      </h3>
-                      <p className="mt-0.5 text-[11px] text-ink-600">
-                        {t(locale, 'forgeDesc', { ores: state.ores })}
-                      </p>
+                  {/* Diversified Artifact Forge & Celestial Tailor Workshop */}
+                  <div className="grid grid-cols-12 gap-3">
+                    {/* Left: Artifact Forge (Sword & Talisman + Weapon Enhancement) */}
+                    <div className="col-span-6 p-3.5 rounded-xl bg-paper-100/90 border border-paper-300/80 flex flex-col justify-between gap-2.5">
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <h3 className="font-serif font-bold text-sm text-ink-900 flex items-center gap-1.5">
+                            <Hammer className="w-4 h-4 text-gold-600" />
+                            {locale === 'zh' ? '炼器炉 · 兵刃护符' : 'Artifact Forge · Weapons'}
+                          </h3>
+                          <span className="text-[10px] text-ink-500">
+                            {locale === 'zh' ? `玄铁 ${state.ores}` : `Ores ${state.ores}`}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[10px] text-ink-500">
+                          {locale === 'zh'
+                            ? '定向锻造灵品以上飞剑/护符，并可消耗玄铁对穿戴兵刃淬锋强化。'
+                            : 'Forge Spirit+ Swords/Talismans & temper equipped weapons with Ores.'}
+                        </p>
+
+                        <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                          {(
+                            [
+                              { slot: 'sword', icon: '⚔️', zh: '锻造飞剑', costZh: '铁×5 · 石×60', ok: state.ores >= 5 && state.stones >= 60 },
+                              { slot: 'talisman', icon: '🧿', zh: '祭炼玉符', costZh: '铁×4 草×2 石×60', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
+                              { slot: 'necklace', icon: '📿', zh: '祭炼项链', costZh: '铁×4 草×2 石×60', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
+                              { slot: 'ring', icon: '💍', zh: '祭炼灵戒', costZh: '铁×4 草×2 石×60', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
+                            ] as const
+                          ).map((f) => (
+                            <button
+                              key={f.slot}
+                              type="button"
+                              disabled={!f.ok}
+                              onClick={() => showToast(state.forgeArtifact(f.slot).msg)}
+                              className={`p-1.5 rounded-lg text-left border transition ${
+                                f.ok
+                                  ? f.slot === 'sword'
+                                    ? 'bg-gold-600 hover:bg-gold-500 text-paper-50 border-gold-600 shadow-xs'
+                                    : 'bg-ink-900 hover:bg-ink-800 text-paper-50 border-ink-900 shadow-xs'
+                                  : 'bg-paper-200 text-ink-500 border-paper-300 cursor-not-allowed'
+                              }`}
+                            >
+                              <div className="text-[11px] font-serif font-bold">
+                                {f.icon} {f.zh}
+                              </div>
+                              <div className="text-[9px] opacity-85">{f.costZh}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Weapon & Talisman Enhancement Row */}
+                      <div className="pt-2 border-t border-paper-300/70 grid grid-cols-2 gap-2">
+                        {(['sword', 'talisman'] as const).map((slot) => {
+                          const eq = state.equipped[slot];
+                          const lv = eq?.enhanceLevel ?? 0;
+                          const isMax = lv >= MAX_ENHANCE_LEVEL;
+                          const cost = getEnhanceCost(slot, lv);
+                          const canAfford = Boolean(eq && !isMax && state.ores >= cost.ores && state.stones >= cost.stones);
+                          return (
+                            <button
+                              key={slot}
+                              type="button"
+                              disabled={!canAfford}
+                              onClick={() => showToast(state.enhanceEquipped(slot).msg)}
+                              className={`p-2 rounded-lg border text-left transition ${
+                                canAfford
+                                  ? 'bg-paper-50 hover:bg-gold-100/70 border-gold-500/60 text-ink-900'
+                                  : 'bg-paper-200/60 border-paper-300/70 text-ink-500 cursor-not-allowed'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[11px] font-serif font-bold">
+                                <span>
+                                  {slot === 'sword'
+                                    ? locale === 'zh'
+                                      ? '🔥 飞剑淬锋'
+                                      : 'Temper Sword'
+                                    : locale === 'zh'
+                                      ? '✨ 护符注灵'
+                                      : 'Infuse Charm'}
+                                </span>
+                                {eq && (
+                                  <span className="text-[10px] font-mono text-gold-600">
+                                    +{lv}/{MAX_ENHANCE_LEVEL}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-ink-500 mt-0.5 truncate">
+                                {!eq
+                                  ? locale === 'zh'
+                                    ? '未穿戴'
+                                    : 'Unequipped'
+                                  : isMax
+                                    ? locale === 'zh'
+                                      ? '已满级'
+                                      : 'Maxed'
+                                    : locale === 'zh'
+                                      ? `铁×${cost.ores} · 石×${cost.stones}`
+                                      : `${cost.ores} Ore · ${cost.stones} St`}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={state.ores < 5 || state.stones < 60}
-                      onClick={() => {
-                        const res = state.forgeArtifact();
-                        showToast(res.msg);
-                      }}
-                      className={`px-4 py-2 rounded-xl text-xs font-serif font-bold shrink-0 whitespace-nowrap transition ${
-                        state.ores >= 5 && state.stones >= 60
-                          ? 'bg-gold-600 hover:bg-gold-500 text-paper-50 shadow-sm'
-                          : 'bg-paper-200 text-ink-500 cursor-not-allowed'
-                      }`}
-                    >
-                      {t(locale, 'forgeBtn')}
-                    </button>
+
+                    {/* Right: Celestial Tailor (Robe Tailoring & Robe Enhancement) */}
+                    <div className="col-span-6 p-3.5 rounded-xl bg-paper-100/90 border border-jade-500/40 flex flex-col justify-between gap-2.5">
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <h3 className="font-serif font-bold text-sm text-ink-900 flex items-center gap-1.5">
+                            <Shield className="w-4 h-4 text-jade-600" />
+                            {locale === 'zh' ? '仙衣裁缝坊 · 法衣强化' : 'Celestial Tailor · Robes'}
+                          </h3>
+                          <span className="text-[10px] text-jade-600 font-medium">
+                            {locale === 'zh' ? `灵草 ${state.herbs}` : `Herbs ${state.herbs}`}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[10px] text-ink-500">
+                          {locale === 'zh'
+                            ? '灵草抽丝织造道袍（换装即时改变水墨立绘），织绣强化大幅提升吐纳与气血上限！'
+                            : 'Weave Spirit+ Robes (updates portrait live) & stitch-enhance for Qi & Max HP!'}
+                        </p>
+
+                        <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                          {(
+                            [
+                              { slot: 'robe', icon: '👘', zh: '织造道袍' },
+                              { slot: 'crown', icon: '👑', zh: '织造道冠' },
+                              { slot: 'bracer', icon: '🛡️', zh: '织造护腕' },
+                              { slot: 'pants', icon: '👖', zh: '织造下装' },
+                            ] as const
+                          ).map((a) => {
+                            const ok = state.herbs >= 5 && state.stones >= 60;
+                            return (
+                              <button
+                                key={a.slot}
+                                type="button"
+                                disabled={!ok}
+                                onClick={() => showToast(state.tailorRobe(a.slot).msg)}
+                                className={`p-1.5 rounded-lg text-left border transition ${
+                                  ok
+                                    ? 'bg-jade-600 hover:bg-jade-500 text-paper-50 border-jade-600 shadow-xs'
+                                    : 'bg-paper-200 text-ink-500 border-paper-300 cursor-not-allowed'
+                                }`}
+                              >
+                                <div className="text-[11px] font-serif font-bold">
+                                  {a.icon} {a.zh}
+                                </div>
+                                <div className="text-[9px] opacity-90">灵草×5 · 灵石×60</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Equipped Robe Dedicated Enhancement Panel */}
+                      {(() => {
+                        const eqRobe = state.equipped.robe;
+                        const lv = eqRobe?.enhanceLevel ?? 0;
+                        const isMax = lv >= MAX_ENHANCE_LEVEL;
+                        const cost = getEnhanceCost('robe', lv);
+                        const canEnhanceRobe = Boolean(
+                          eqRobe && !isMax && state.herbs >= cost.herbs && state.stones >= cost.stones
+                        );
+                        return (
+                          <div className="pt-2 border-t border-paper-300/70 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-serif font-bold text-ink-900 truncate">
+                                🪡 {locale === 'zh' ? '法衣织绣强化' : 'Robe Enhancement'}
+                                {eqRobe && (
+                                  <span className="ml-1 text-jade-600 font-mono">
+                                    +{lv}/{MAX_ENHANCE_LEVEL}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-ink-500 truncate">
+                                {!eqRobe
+                                  ? locale === 'zh'
+                                    ? '请先织造并装备一件法衣'
+                                    : 'Tailor & equip a robe first'
+                                  : isMax
+                                    ? locale === 'zh'
+                                      ? `【${eqRobe.name}】气血上限 +${lv * 8}%（已圆满）`
+                                      : `Maxed! HP +${lv * 8}%`
+                                    : locale === 'zh'
+                                      ? `${eqRobe.name} · 每级气血+8% / 吐纳↑`
+                                      : `${locArtifactName(eqRobe.name, locale)} · +8% HP/Lv`}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canEnhanceRobe}
+                              onClick={() => showToast(state.enhanceEquipped('robe').msg)}
+                              className={`px-3 py-1.5 rounded-lg text-[11px] font-serif font-bold shrink-0 whitespace-nowrap transition ${
+                                canEnhanceRobe
+                                  ? 'bg-cinnabar-600 hover:bg-cinnabar-500 text-paper-50 shadow-xs'
+                                  : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {isMax
+                                ? locale === 'zh'
+                                  ? '已满级'
+                                  : 'Maxed'
+                                : locale === 'zh'
+                                  ? `强化（草×${cost.herbs} 石×${cost.stones}）`
+                                  : `Upgrade (${cost.herbs}H ${cost.stones}S)`}
+                            </button>
+                          </div>
+                        );
+                      })()}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1123,7 +1708,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   <IsometricCaveCanvas onNotify={showToast} />
 
                   {/* 5 Dao Paths Selection (3-col readable cards, full desc) */}
-                  <div className="p-3.5 rounded-xl bg-paper-100/90 border border-paper-300/80">
+                  <div id="dao-paths-section" className="p-3.5 rounded-xl bg-paper-100/90 border border-paper-300/80">
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <h3 className="font-serif font-bold text-sm text-ink-900">{t(locale, 'daoPathsTitle')}</h3>
                       <span className="text-[11px] text-ink-500 whitespace-nowrap">
@@ -1139,6 +1724,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                         const pLoc = locDaoPath(p, locale);
                         const active = state.daoPath === p.id;
                         const locked = state.realmId < 1;
+                        const pLv = state.daoPathLevels?.[p.id] ?? 1;
                         return (
                           <button
                             key={p.id}
@@ -1157,9 +1743,11 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1">
-                              <span className="font-serif font-bold text-xs text-ink-900 whitespace-nowrap">{pLoc.name}</span>
+                              <span className="font-serif font-bold text-xs text-ink-900 whitespace-nowrap">
+                                {pLoc.name}
+                              </span>
                               <span className="text-[10px] text-cinnabar-600 font-medium whitespace-nowrap">
-                                {active ? t(locale, 'daoChosen') : pLoc.tag}
+                                {active ? `${pLv}重 · 当前` : pLv > 1 ? `${pLv}重` : pLoc.tag}
                               </span>
                             </div>
                             <p className="mt-1 text-[10px] text-ink-600 leading-snug">{pLoc.desc}</p>
@@ -1167,6 +1755,81 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                         );
                       })}
                     </div>
+
+                    {/* Active Dao Path Mastery Development Panel (1-10 + 3/6/9 Milestones!) */}
+                    {state.daoPath &&
+                      (() => {
+                        const activeDao = DAO_PATHS.find((p) => p.id === state.daoPath);
+                        if (!activeDao) return null;
+                        const curLv = state.daoPathLevels?.[activeDao.id] ?? 1;
+                        const isMax = curLv >= MAX_DAO_LEVEL;
+                        const upCost = getDaoUpgradeCost(curLv);
+                        const canUp = !isMax && state.stones >= upCost;
+                        return (
+                          <div className="mt-3 pt-3 border-t border-paper-300/80 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div>
+                                <div className="font-serif font-bold text-xs text-ink-900 flex items-center gap-1.5">
+                                  <span>✦ 本命流派修炼：【{activeDao.name}】</span>
+                                  <span className="px-1.5 py-0.2 rounded bg-gold-600 text-paper-50 font-mono text-[10px]">
+                                    第 {curLv} / {MAX_DAO_LEVEL} 重
+                                  </span>
+                                  {curLv > 1 && (
+                                    <span className="text-[10px] text-jade-700 font-bold">
+                                      大道精通：攻/灵 +{(curLv - 1) * 6}%
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-ink-500 mt-0.5">{activeDao.synergyTip}</div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!canUp}
+                                onClick={() => showToast(state.upgradeDaoPath().msg)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-serif font-bold shrink-0 whitespace-nowrap transition ${
+                                  isMax
+                                    ? 'bg-paper-200 text-gold-600 cursor-default'
+                                    : canUp
+                                      ? 'bg-cinnabar-600 hover:bg-cinnabar-500 text-paper-50 shadow-xs'
+                                      : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                                }`}
+                              >
+                                {isMax ? '大道圆满' : `参悟进阶 (${upCost} 灵石)`}
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2">
+                              {activeDao.milestones.map((m) => {
+                                const unlocked = curLv >= m.lv;
+                                return (
+                                  <div
+                                    key={m.lv}
+                                    className={`p-2 rounded-lg border text-[10px] transition ${
+                                      unlocked
+                                        ? 'bg-amber-50/90 border-gold-500/80 shadow-2xs'
+                                        : 'bg-paper-50/70 border-paper-300/70 opacity-75'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className={`font-serif font-bold ${unlocked ? 'text-cinnabar-600' : 'text-ink-600'}`}>
+                                        {unlocked ? '✦ ' : ''}{m.title}
+                                      </span>
+                                      <span
+                                        className={`px-1 rounded text-[9px] font-mono font-bold ${
+                                          unlocked ? 'bg-jade-600 text-paper-50' : 'bg-paper-200 text-ink-500'
+                                        }`}
+                                      >
+                                        {m.lv}重{unlocked ? '已成' : '解锁'}
+                                      </span>
+                                    </div>
+                                    <p className="mt-1 text-ink-700 leading-snug">{m.desc}</p>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                   </div>
                   <div className="grid grid-cols-3 gap-3">
                     {[
@@ -1223,76 +1886,198 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   </div>
 
                   <div className="p-4 rounded-xl bg-paper-100/90 border border-paper-300/80">
-                    <h3 className="font-serif font-bold text-sm text-ink-900 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4 text-cinnabar-600" /> {t(locale, 'alchemyTitle')}
-                    </h3>
-                    <div className="mt-3 grid grid-cols-3 gap-2.5">
-                      <div className="p-3 rounded-lg bg-paper-50 border border-paper-300/70 flex flex-col justify-between gap-2">
-                        <div>
-                          <div className="font-serif font-bold text-sm text-jade-600 whitespace-nowrap">{t(locale, 'craftHealTitle')}</div>
-                          <div className="text-[11px] text-ink-500 whitespace-nowrap">{t(locale, 'craftHealDesc')}</div>
-                          <div className="text-[11px] text-ink-500 mt-0.5 whitespace-nowrap">{t(locale, 'craftHealCost', { n: state.healPills })}</div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={state.herbs < 2}
-                          onClick={() => {
-                            if (state.craftPill('heal')) showToast(locale === 'zh' ? '成功炼成回春丹 ×3' : 'Brewed Heal Pill ×3!');
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <h3 className="font-serif font-bold text-sm text-ink-900 flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 text-cinnabar-600" /> {t(locale, 'alchemyTitle')}
+                      </h3>
+                      <div className="flex items-center gap-1 text-[11px]">
+                        <span className="text-ink-500 mr-0.5">
+                          {locale === 'zh' ? '炼制炉数：' : 'Batch:'}
+                        </span>
+                        {(['1', '5', '10', 'max'] as const).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => {
+                              setCraftQtyMode(mode);
+                              if (mode !== 'max') setCraftCustomQty(Number(mode));
+                            }}
+                            className={`px-2 py-0.5 rounded-md border font-medium transition ${
+                              craftQtyMode === mode
+                                ? 'bg-ink-900 text-paper-50 border-ink-900'
+                                : 'bg-paper-50 text-ink-700 border-paper-300 hover:bg-paper-200'
+                            }`}
+                          >
+                            {mode === 'max' ? (locale === 'zh' ? '最大' : 'Max') : `×${mode}`}
+                          </button>
+                        ))}
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          value={craftCustomQty}
+                          onChange={(e) => {
+                            const v = Math.max(1, Math.min(999, Math.floor(Number(e.target.value) || 1)));
+                            setCraftCustomQty(v);
+                            setCraftQtyMode('custom');
                           }}
-                          className={`w-full py-1.5 rounded-lg text-xs font-medium ${
-                            state.herbs >= 2
-                              ? 'bg-jade-600 hover:bg-jade-500 text-paper-50'
-                              : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                          title={locale === 'zh' ? '自定义炼制炉数（1~999）' : 'Custom batch count (1-999)'}
+                          className={`w-12 px-1.5 py-0.5 rounded-md border text-center font-mono text-[11px] bg-paper-50 focus:outline-none ${
+                            craftQtyMode === 'custom'
+                              ? 'border-cinnabar-600 text-cinnabar-600 font-bold'
+                              : 'border-paper-300 text-ink-700'
                           }`}
-                        >
-                          {t(locale, 'craftHealBtn')}
-                        </button>
-                      </div>
-
-                      <div className="p-3 rounded-lg bg-paper-50 border border-paper-300/70 flex flex-col justify-between gap-2">
-                        <div>
-                          <div className="font-serif font-bold text-sm text-cinnabar-600 whitespace-nowrap">{t(locale, 'craftBreakTitle')}</div>
-                          <div className="text-[11px] text-ink-500 whitespace-nowrap">{t(locale, 'craftBreakDesc')}</div>
-                          <div className="text-[11px] text-ink-500 mt-0.5 whitespace-nowrap">{t(locale, 'craftBreakCost')}</div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={state.herbs < 5 || state.stones < 40}
-                          onClick={() => {
-                            if (state.craftPill('break')) showToast(locale === 'zh' ? '成功炼成破境丹 ×1' : 'Brewed Breakthrough Pill ×1!');
-                          }}
-                          className={`w-full py-1.5 rounded-lg text-xs font-medium ${
-                            state.herbs >= 5 && state.stones >= 40
-                              ? 'bg-cinnabar-600 hover:bg-cinnabar-500 text-paper-50'
-                              : 'bg-paper-200 text-ink-500 cursor-not-allowed'
-                          }`}
-                        >
-                          {t(locale, 'craftBreakBtn')}
-                        </button>
-                      </div>
-
-                      <div className="p-3 rounded-lg bg-paper-50 border border-paper-300/70 flex flex-col justify-between gap-2">
-                        <div>
-                          <div className="font-serif font-bold text-sm text-gold-600 whitespace-nowrap">{t(locale, 'craftQiTitle')}</div>
-                          <div className="text-[11px] text-ink-500 whitespace-nowrap">{t(locale, 'craftQiDesc')}</div>
-                          <div className="text-[11px] text-ink-500 mt-0.5 whitespace-nowrap">{t(locale, 'craftQiCost')}</div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={state.herbs < 3}
-                          onClick={() => {
-                            if (state.craftPill('qi')) showToast(locale === 'zh' ? '服下凝气丹，修为大增！' : 'Drank Qi Elixir — Qi surged!');
-                          }}
-                          className={`w-full py-1.5 rounded-lg text-xs font-medium ${
-                            state.herbs >= 3
-                              ? 'bg-gold-600 hover:bg-gold-500 text-paper-50'
-                              : 'bg-paper-200 text-ink-500 cursor-not-allowed'
-                          }`}
-                        >
-                          {t(locale, 'craftQiBtn')}
-                        </button>
+                        />
                       </div>
                     </div>
+
+                    {(() => {
+                      const resolveBatches = (maxAff: number) => {
+                        if (craftQtyMode === 'max') return maxAff;
+                        const target = craftQtyMode === 'custom' ? craftCustomQty : Number(craftQtyMode);
+                        return target;
+                      };
+                      const maxHeal = Math.floor(state.herbs / 2);
+                      const healBatches = resolveBatches(maxHeal);
+                      const canCraftHeal = maxHeal > 0 && (craftQtyMode === 'max' || maxHeal >= healBatches);
+                      const healCostHerbs = Math.max(1, healBatches) * 2;
+
+                      const maxBreak = Math.min(Math.floor(state.herbs / 5), Math.floor(state.stones / 40));
+                      const breakBatches = resolveBatches(maxBreak);
+                      const canCraftBreak = maxBreak > 0 && (craftQtyMode === 'max' || maxBreak >= breakBatches);
+                      const breakCostHerbs = Math.max(1, breakBatches) * 5;
+                      const breakCostStones = Math.max(1, breakBatches) * 40;
+
+                      const maxQi = Math.floor(state.herbs / 3);
+                      const qiBatches = resolveBatches(maxQi);
+                      const canCraftQi = maxQi > 0 && (craftQtyMode === 'max' || maxQi >= qiBatches);
+                      const qiCostHerbs = Math.max(1, qiBatches) * 3;
+
+                      return (
+                        <div className="mt-3 grid grid-cols-3 gap-2.5">
+                          <div className="p-3 rounded-lg bg-paper-50 border border-paper-300/70 flex flex-col justify-between gap-2">
+                            <div>
+                              <div className="font-serif font-bold text-sm text-jade-600 whitespace-nowrap">
+                                {t(locale, 'craftHealTitle')}
+                              </div>
+                              <div className="text-[11px] text-ink-500 whitespace-nowrap">{t(locale, 'craftHealDesc')}</div>
+                              <div className="text-[11px] text-ink-500 mt-0.5 whitespace-nowrap">
+                                {locale === 'zh'
+                                  ? `耗 灵草×${healCostHerbs}（现有 ${state.healPills}）`
+                                  : `Cost ${healCostHerbs} Herbs (Own ${state.healPills})`}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canCraftHeal}
+                              onClick={() => {
+                                const res = state.craftPill('heal', craftQtyMode === 'max' ? maxHeal : healBatches);
+                                if (res.ok) {
+                                  showToast(
+                                    locale === 'zh'
+                                      ? `开炉 ${res.batches} 次，炼成回春丹 ×${res.output}${res.bonusProcs > 0 ? `（${res.bonusProcs}炉双成）` : ''}`
+                                      : `Brewed ${res.batches}× → Heal Pill ×${res.output}`
+                                  );
+                                }
+                              }}
+                              className={`w-full py-1.5 rounded-lg text-xs font-medium transition ${
+                                canCraftHeal
+                                  ? 'bg-jade-600 hover:bg-jade-500 text-paper-50'
+                                  : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {craftQtyMode === 'max'
+                                ? locale === 'zh'
+                                  ? `最大炼制（${maxHeal}炉）`
+                                  : `Brew Max (${maxHeal})`
+                                : locale === 'zh'
+                                  ? `炼制 ×${healBatches}`
+                                  : `Brew ×${healBatches}`}
+                            </button>
+                          </div>
+
+                          <div className="p-3 rounded-lg bg-paper-50 border border-paper-300/70 flex flex-col justify-between gap-2">
+                            <div>
+                              <div className="font-serif font-bold text-sm text-cinnabar-600 whitespace-nowrap">
+                                {t(locale, 'craftBreakTitle')}
+                              </div>
+                              <div className="text-[11px] text-ink-500 whitespace-nowrap">{t(locale, 'craftBreakDesc')}</div>
+                              <div className="text-[11px] text-ink-500 mt-0.5 whitespace-nowrap">
+                                {locale === 'zh'
+                                  ? `耗 灵草×${breakCostHerbs} + 灵石×${breakCostStones}`
+                                  : `Cost ${breakCostHerbs} Herbs + ${breakCostStones} Stones`}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canCraftBreak}
+                              onClick={() => {
+                                const res = state.craftPill('break', craftQtyMode === 'max' ? maxBreak : breakBatches);
+                                if (res.ok) {
+                                  showToast(
+                                    locale === 'zh'
+                                      ? `开炉 ${res.batches} 次，炼成破境丹 ×${res.output}${res.bonusProcs > 0 ? `（${res.bonusProcs}炉双成）` : ''}`
+                                      : `Brewed ${res.batches}× → Break Pill ×${res.output}`
+                                  );
+                                }
+                              }}
+                              className={`w-full py-1.5 rounded-lg text-xs font-medium transition ${
+                                canCraftBreak
+                                  ? 'bg-cinnabar-600 hover:bg-cinnabar-500 text-paper-50'
+                                  : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {craftQtyMode === 'max'
+                                ? locale === 'zh'
+                                  ? `最大炼制（${maxBreak}炉）`
+                                  : `Brew Max (${maxBreak})`
+                                : locale === 'zh'
+                                  ? `炼制 ×${breakBatches}`
+                                  : `Brew ×${breakBatches}`}
+                            </button>
+                          </div>
+
+                          <div className="p-3 rounded-lg bg-paper-50 border border-paper-300/70 flex flex-col justify-between gap-2">
+                            <div>
+                              <div className="font-serif font-bold text-sm text-gold-600 whitespace-nowrap">
+                                {t(locale, 'craftQiTitle')}
+                              </div>
+                              <div className="text-[11px] text-ink-500 whitespace-nowrap">{t(locale, 'craftQiDesc')}</div>
+                              <div className="text-[11px] text-ink-500 mt-0.5 whitespace-nowrap">
+                                {locale === 'zh' ? `耗 灵草×${qiCostHerbs}` : `Cost ${qiCostHerbs} Herbs`}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canCraftQi}
+                              onClick={() => {
+                                const res = state.craftPill('qi', craftQtyMode === 'max' ? maxQi : qiBatches);
+                                if (res.ok) {
+                                  showToast(
+                                    locale === 'zh'
+                                      ? `炼服凝气丹 ${res.batches} 炉，修为 +${res.output}${res.bonusProcs > 0 ? `（${res.bonusProcs}炉双成）` : ''}`
+                                      : `Brewed ${res.batches}× Qi Elixir (+${res.output} Qi)`
+                                  );
+                                }
+                              }}
+                              className={`w-full py-1.5 rounded-lg text-xs font-medium transition ${
+                                canCraftQi
+                                  ? 'bg-gold-600 hover:bg-gold-500 text-paper-50'
+                                  : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {craftQtyMode === 'max'
+                                ? locale === 'zh'
+                                  ? `最大炼服（${maxQi}炉）`
+                                  : `Brew Max (${maxQi})`
+                                : locale === 'zh'
+                                  ? `炼服 ×${qiBatches}`
+                                  : `Brew ×${qiBatches}`}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
@@ -1520,6 +2305,373 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
               </div>
             </div>
           </div>
+        )}
+
+        {/* Pomodoro Focus Retreat Modal */}
+        {showFocusModal && (
+          <div className="absolute inset-0 bg-ink-900/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+            <div className="w-[410px] rounded-2xl bg-paper-50 border-2 border-jade-600/70 p-5 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-jade-600 text-paper-50 flex items-center justify-center">
+                    <Clock className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="font-serif font-bold text-base text-ink-900">
+                      {locale === 'zh' ? '闭关番茄钟 · 专注修仙' : 'Pomodoro Focus Retreat'}
+                    </h3>
+                    <p className="text-[10px] text-ink-500">
+                      {locale === 'zh'
+                        ? `闭关期间吐纳 +25% · 累计圆满闭关 ${state.focusCompletedCount ?? 0} 次`
+                        : `+25% Qi/s while focusing · Completed ${state.focusCompletedCount ?? 0}×`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowFocusModal(false)}
+                  className="p-1 rounded-lg hover:bg-paper-200 text-ink-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {state.focusActive ? (
+                <div className="mt-4 text-center space-y-3">
+                  <div className="p-4 rounded-xl bg-paper-100 border border-jade-500/40">
+                    <div className="text-[11px] font-serif text-jade-700 font-bold">
+                      {locale === 'zh'
+                        ? `正在静心闭关（${state.focusDurationMin} 分钟）· 吐纳 +25% 生效中`
+                        : `In Deep Focus (${state.focusDurationMin}m) · +25% Qi/s Active`}
+                    </div>
+                    <div className="mt-1 font-mono font-bold text-4xl tracking-wider text-ink-900">
+                      {formatClock(focusRemainSec)}
+                    </div>
+                    <div className="mt-3 h-2 w-full rounded-full bg-paper-200 overflow-hidden">
+                      <div
+                        className="h-full bg-jade-600 transition-all duration-500"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.max(
+                              2,
+                              ((state.focusDurationMin * 60 - focusRemainSec) /
+                                Math.max(1, state.focusDurationMin * 60)) *
+                                100
+                            )
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="mt-2 text-[11px] text-ink-500">
+                      {locale === 'zh'
+                        ? '现在可切到【桌面条】安心办公或学习，倒计时结束自动破关领赏！'
+                        : 'Switch to Desktop Bar and focus on work — rewards trigger automatically!'}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowFocusModal(false);
+                        onSwitchToBar();
+                      }}
+                      className="flex-1 py-2 rounded-xl bg-jade-600 hover:bg-jade-500 text-paper-50 text-xs font-serif font-bold transition"
+                    >
+                      {locale === 'zh' ? '缩至桌面条静心闭关' : 'Minimize to Desktop Bar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        state.cancelFocus();
+                        setShowFocusModal(false);
+                        showToast(locale === 'zh' ? '已提前出关' : 'Focus retreat ended early');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-paper-200 hover:bg-paper-300 text-ink-700 text-xs font-medium transition"
+                    >
+                      {locale === 'zh' ? '提前出关' : 'End Early'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[
+                      { min: 15, tagZh: '短憩调息', tagEn: 'Quick Sprint', pills: 0 },
+                      { min: 25, tagZh: '标准番茄 · 推荐', tagEn: 'Classic Pomodoro', pills: 1 },
+                      { min: 45, tagZh: '深度闭关', tagEn: 'Deep Work', pills: 2 },
+                      { min: 60, tagZh: '大道长修', tagEn: 'Long Session', pills: 2 },
+                    ].map((opt) => {
+                      const estQi = Math.round(qiPerSec * 1.25 * opt.min * 24);
+                      const estStones = Math.round((45 + state.realmId * 30) * (opt.min / 15));
+                      return (
+                        <button
+                          key={opt.min}
+                          type="button"
+                          onClick={() => {
+                            state.startFocus(opt.min);
+                            setShowFocusModal(false);
+                            showToast(
+                              locale === 'zh'
+                                ? `已开启 ${opt.min} 分钟闭关专注，吐纳 +25%！`
+                                : `Started ${opt.min}m Focus Retreat (+25% Qi/s)!`
+                            );
+                          }}
+                          className={`p-3 rounded-xl border text-left transition ${
+                            opt.min === 25
+                              ? 'bg-jade-50/90 border-jade-500 hover:bg-jade-100/80 shadow-xs'
+                              : 'bg-paper-100/90 border-paper-300 hover:border-jade-500'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-serif font-bold text-sm text-ink-900">
+                              {opt.min} {locale === 'zh' ? '分钟' : 'min'}
+                            </span>
+                            <span className="text-[10px] font-medium text-jade-700">
+                              {locale === 'zh' ? opt.tagZh : opt.tagEn}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 text-[10px] text-ink-600 space-y-0.5">
+                            <div>
+                              {locale === 'zh' ? `出关修为 +${estQi} · 灵石 +${estStones}` : `+${estQi} Qi · +${estStones} Stones`}
+                            </div>
+                            {opt.pills > 0 && (
+                              <div className="text-cinnabar-600 font-bold">
+                                ✦ {locale === 'zh' ? `额外赠破境丹 ×${opt.pills}` : `Bonus Break Pill ×${opt.pills}`}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Pomodoro Focus Completion Celebration Modal */}
+        {state.focusReport && (
+          <div className="absolute inset-0 bg-ink-900/55 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+            <div className="w-96 rounded-2xl bg-paper-50 border-2 border-gold-500 p-5 shadow-2xl text-center">
+              <div className="inline-block px-2.5 py-0.5 rounded bg-gold-100 text-gold-700 text-xs font-serif font-bold border border-gold-500/40">
+                ✦ {locale === 'zh' ? '破关而出 · 大道顿悟' : 'Focus Complete · Enlightenment'}
+              </div>
+              <h3 className="mt-2 font-serif font-bold text-lg text-ink-900">
+                {locale === 'zh'
+                  ? `专注闭关 ${state.focusReport.minutes} 分钟圆满！`
+                  : `${state.focusReport.minutes}m Focus Retreat Complete!`}
+              </h3>
+              <p className="mt-1 text-xs text-ink-600">
+                {locale === 'zh'
+                  ? `道心澄明，心无旁骛（累计圆满闭关第 ${state.focusReport.totalCount} 次）`
+                  : `Mind clear and focused (Total retreats completed: ${state.focusReport.totalCount})`}
+              </p>
+              <div className="mt-3 p-3 rounded-xl bg-paper-100 border border-paper-300/80 text-xs space-y-1.5">
+                <div className="text-jade-600 font-bold text-sm">
+                  {locale === 'zh' ? '顿悟修为' : 'Enlightenment Qi'} +{state.focusReport.qiGain}
+                </div>
+                <div className="text-gold-600 font-bold">
+                  {locale === 'zh' ? '灵石赏赐' : 'Spirit Stones'} +{state.focusReport.stoneGain}
+                </div>
+                {state.focusReport.pillGain > 0 && (
+                  <div className="text-cinnabar-600 font-bold">
+                    ✦ {locale === 'zh' ? `破境丹 ×${state.focusReport.pillGain}` : `Breakthrough Pill ×${state.focusReport.pillGain}`}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={state.dismissFocusReport}
+                className="mt-4 w-full py-2 rounded-xl bg-ink-900 hover:bg-ink-800 text-paper-50 text-xs font-serif font-bold transition"
+              >
+                {locale === 'zh' ? '收下顿悟，继续仙途' : 'Claim Enlightenment'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Roguelike Destiny 3-Choice Modal (逆天改命) */}
+        {(state.pendingDestinyChoices?.length ?? 0) > 0 && !tribulation.active && (
+          <div className="absolute inset-0 bg-ink-900/65 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+            <div className="w-[540px] max-w-full rounded-2xl bg-paper-50 border-2 border-gold-500 p-5 shadow-2xl">
+              <div className="text-center">
+                <div className="inline-block px-3 py-0.5 rounded-full bg-gold-100 border border-gold-500/50 text-xs font-serif font-bold text-gold-700">
+                  ✦ {locale === 'zh' ? '逆天改命 · 天道赐福' : 'Heavenly Destiny · Choose 1 of 3'}
+                </div>
+                <h3 className="mt-1.5 font-serif font-bold text-lg text-ink-900">
+                  {locale === 'zh' ? '择一永久本命神通，铸就专属流派' : 'Select a Permanent Build-Defining Talent'}
+                </h3>
+              </div>
+              <div className="mt-4 grid grid-cols-3 gap-3">
+                {state.pendingDestinyChoices.map((dId) => {
+                  const def = DESTINY_TALENTS.find((d) => d.id === dId);
+                  if (!def) return null;
+                  const isLeg = def.tier === 'legendary';
+                  return (
+                    <button
+                      key={dId}
+                      type="button"
+                      onClick={() => {
+                        const res = state.chooseDestiny(dId);
+                        if (res.msg) showToast(res.msg);
+                      }}
+                      className={`p-3.5 rounded-xl border-2 text-left flex flex-col justify-between gap-2 transition hover:-translate-y-0.5 shadow-sm ${
+                        isLeg
+                          ? 'bg-amber-50/90 border-gold-500 hover:bg-amber-100/90'
+                          : 'bg-paper-100/95 border-jade-500/70 hover:bg-jade-50/90'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                              isLeg ? 'bg-gold-600 text-paper-50' : 'bg-jade-600 text-paper-50'
+                            }`}
+                          >
+                            {def.tag}
+                          </span>
+                          <span className="text-[10px] text-ink-500">
+                            {isLeg ? (locale === 'zh' ? '仙品天命' : 'Legendary') : locale === 'zh' ? '玄品天命' : 'Rare'}
+                          </span>
+                        </div>
+                        <div className="mt-2 font-serif font-bold text-sm text-ink-900">{def.name}</div>
+                        <p className="mt-1 text-[11px] text-ink-700 leading-relaxed">{def.desc}</p>
+                      </div>
+                      <div className="pt-2 border-t border-paper-300/70 text-center text-xs font-serif font-bold text-cinnabar-600">
+                        {locale === 'zh' ? '择此天命 →' : 'Choose →'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Wandering Black-Market Merchant Modal (云游黑市) */}
+        {showMerchantModal && state.merchantOffer && (
+          <div className="absolute inset-0 bg-ink-900/55 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+            <div className="w-[460px] max-w-full rounded-2xl bg-paper-50 border-2 border-cinnabar-600/80 p-5 shadow-2xl space-y-3">
+              <div className="flex items-center justify-between border-b border-paper-300/70 pb-2.5">
+                <div>
+                  <h3 className="font-serif font-bold text-base text-ink-900">
+                    🏮 {locale === 'zh' ? '云游黑市 · 限时仙商' : 'Wandering Mystic Merchant'}
+                  </h3>
+                  <p className="text-[11px] text-ink-500">
+                    {locale === 'zh'
+                      ? `当前灵石：${state.stones} · 仙商停留片刻即驾云离去`
+                      : `Your Stones: ${state.stones} · Limited-time rare offers`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMerchantModal(false)}
+                  className="p-1 rounded-lg hover:bg-paper-200 text-ink-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                {/* 1. Rare/Immortal Artifact */}
+                <div className="p-3 rounded-xl bg-amber-50/80 border border-gold-500/60 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-serif font-bold text-gold-700">
+                      [{locRarity(state.merchantOffer.artifact.rarity, RARITY_META[state.merchantOffer.artifact.rarity].label, locale)}]{' '}
+                      {locArtifactName(state.merchantOffer.artifact.name, locale)}
+                    </div>
+                    <div className="text-[11px] text-ink-600 mt-0.5">
+                      攻+{state.merchantOffer.artifact.atkBonus} · 灵+{state.merchantOffer.artifact.qiRateBonus}% · 暴+{state.merchantOffer.artifact.critBonus}%
+                      {state.merchantOffer.artifact.affix ? ` · ★${state.merchantOffer.artifact.affix.name}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={state.merchantOffer.boughtArtifact || state.stones < state.merchantOffer.artifactPrice}
+                    onClick={() => showToast(state.buyMerchantItem('artifact').msg)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 whitespace-nowrap transition ${
+                      state.merchantOffer.boughtArtifact
+                        ? 'bg-paper-200 text-ink-400 cursor-not-allowed'
+                        : state.stones >= state.merchantOffer.artifactPrice
+                          ? 'bg-gold-600 hover:bg-gold-500 text-paper-50'
+                          : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {state.merchantOffer.boughtArtifact ? '已售罄' : `${state.merchantOffer.artifactPrice} 灵石`}
+                  </button>
+                </div>
+
+                {/* 2. Discounted Breakthrough Pills x2 */}
+                <div className="p-3 rounded-xl bg-paper-100 border border-paper-300 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-serif font-bold text-cinnabar-600">
+                      🔥 {locale === 'zh' ? '特惠破境丹 ×2（半价秘藏）' : 'Discounted Break Pills ×2'}
+                    </div>
+                    <div className="text-[11px] text-ink-500 mt-0.5">
+                      {locale === 'zh' ? '渡劫成功率 +22%，紧缺硬通货' : '+22% Breakthrough rate each'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={state.merchantOffer.boughtPill || state.stones < state.merchantOffer.pillPrice}
+                    onClick={() => showToast(state.buyMerchantItem('pill').msg)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 whitespace-nowrap transition ${
+                      state.merchantOffer.boughtPill
+                        ? 'bg-paper-200 text-ink-400 cursor-not-allowed'
+                        : state.stones >= state.merchantOffer.pillPrice
+                          ? 'bg-cinnabar-600 hover:bg-cinnabar-500 text-paper-50'
+                          : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {state.merchantOffer.boughtPill ? '已售罄' : `${state.merchantOffer.pillPrice} 灵石`}
+                  </button>
+                </div>
+
+                {/* 3. Herbs + Ores Bundle */}
+                <div className="p-3 rounded-xl bg-paper-100 border border-paper-300 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-serif font-bold text-jade-700">
+                      🌿 {locale === 'zh' ? '秘境灵材大礼包（灵草×15 + 玄铁×12）' : 'Material Pack (15 Herbs + 12 Ores)'}
+                    </div>
+                    <div className="text-[11px] text-ink-500 mt-0.5">
+                      {locale === 'zh' ? '炼丹、裁缝织衣、强化神兵一步到位' : 'Great for batch alchemy & gear enhancement'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={state.merchantOffer.boughtMat || state.stones < state.merchantOffer.matPrice}
+                    onClick={() => showToast(state.buyMerchantItem('mat').msg)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 whitespace-nowrap transition ${
+                      state.merchantOffer.boughtMat
+                        ? 'bg-paper-200 text-ink-400 cursor-not-allowed'
+                        : state.stones >= state.merchantOffer.matPrice
+                          ? 'bg-jade-600 hover:bg-jade-500 text-paper-50'
+                          : 'bg-paper-200 text-ink-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {state.merchantOffer.boughtMat ? '已售罄' : `${state.merchantOffer.matPrice} 灵石`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Skill Tree & Combo Loadout Modal */}
+        {showSkillTree && (
+          <SkillTreeModal onClose={() => setShowSkillTree(false)} onNotify={showToast} />
+        )}
+
+        {/* Achievements & Career Stats Modal */}
+        {showAchievements && (
+          <AchievementsModal onClose={() => setShowAchievements(false)} />
+        )}
+
+        {/* Full Character Stats Modal (Paper-Doll 8-Slot Gear, Defense, Dodge, ATK) */}
+        {showStatsModal && (
+          <StatsModal onClose={() => setShowStatsModal(false)} onNotify={showToast} />
         )}
 
         {/* Settings & Save Modal */}

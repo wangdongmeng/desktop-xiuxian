@@ -1,7 +1,20 @@
 export type Rarity = 'common' | 'spirit' | 'mystic' | 'immortal';
-export type EquipSlot = 'sword' | 'talisman' | 'robe';
+export type EquipSlot = 'crown' | 'sword' | 'necklace' | 'talisman' | 'robe' | 'bracer' | 'pants' | 'ring';
 export type CraftType = 'fishing' | 'herbalism' | 'mining';
-export type SkillId = 'qinglian' | 'thunder' | 'spirit_surge' | 'wanjian';
+export type SkillBranch = 'sword' | 'thunder' | 'mystic';
+export type SkillId =
+  | 'qinglian'
+  | 'armor_break'
+  | 'wanjian'
+  | 'zhuxian_sword'
+  | 'palm_thunder'
+  | 'thunder'
+  | 'thunder_prison'
+  | 'chaos_tribulation'
+  | 'rejuvenate'
+  | 'spirit_surge'
+  | 'taiji_array'
+  | 'hongmeng_edict';
 export type PetId = 'fox' | 'turtle' | 'crane' | 'dragon';
 export type SlackingMode = 'sleep' | 'tea' | 'fishing' | 'sweep' | 'spa' | 'daydream';
 export type DaoPathId = 'sword' | 'alchemy' | 'beast' | 'body' | 'slacking';
@@ -40,6 +53,38 @@ export interface ArtifactAffix {
   desc: string;
 }
 
+export type DestinyId =
+  | 'triple_sword'
+  | 'crit_thunder'
+  | 'blood_sword'
+  | 'golden_rain'
+  | 'treasure_hunter'
+  | 'focus_master'
+  | 'boss_bane'
+  | 'immortal_body'
+  | 'fast_cd'
+  | 'alchemy_god';
+
+export interface DestinyDef {
+  id: DestinyId;
+  name: string;
+  tag: string;
+  desc: string;
+  tier: 'rare' | 'legendary';
+}
+
+export interface MerchantOffer {
+  id: string;
+  expiresAt: number;
+  artifact: ArtifactItem;
+  artifactPrice: number;
+  boughtArtifact: boolean;
+  pillPrice: number;
+  boughtPill: boolean;
+  matPrice: number;
+  boughtMat: boolean;
+}
+
 export interface ArtifactItem {
   id: string;
   name: string;
@@ -48,9 +93,12 @@ export interface ArtifactItem {
   atkBonus: number;
   qiRateBonus: number;
   critBonus: number;
+  defBonus?: number;
+  dodgeBonus?: number;
   power: number;
   affix?: ArtifactAffix;
   locked?: boolean;
+  enhanceLevel?: number;
 }
 
 export interface RealmDef {
@@ -90,13 +138,33 @@ export interface SkillDef {
   id: SkillId;
   name: string;
   desc: string;
+  branch: SkillBranch;
+  tier: 1 | 2 | 3 | 4;
+  isUltimate?: boolean;
+  prereq?: SkillId;
+  roleTag: string;
   cooldownSec: number;
   unlockCost: number;
   minRealmId: number;
   dmgMult: number;
   guaranteedCrit?: boolean;
   qiBurstSec?: number;
+  healPct?: number;
+  buffDurationSec?: number;
+  appliesArmorBreak?: boolean;
+  appliesShock?: boolean;
+  farmBonus?: boolean;
   color: string;
+}
+
+export interface SkillComboDef {
+  id: 'thunder_sword' | 'break_wanjian' | 'thunder_farm' | 'endless_life' | 'ultimate_cataclysm';
+  name: string;
+  triggerName: string;
+  requires: SkillId[];
+  altRequires?: SkillId[];
+  desc: string;
+  tag: string;
 }
 
 export interface PetEvolutionBranch {
@@ -173,11 +241,19 @@ export interface FishItem {
   stoneValue: number;
 }
 
+export interface DaoMilestone {
+  lv: 3 | 6 | 9;
+  title: string;
+  desc: string;
+}
+
 export interface DaoPathDef {
   id: DaoPathId;
   name: string;
   tag: string;
   desc: string;
+  synergyTip: string;
+  milestones: DaoMilestone[];
 }
 
 export interface AchievementDef {
@@ -241,6 +317,7 @@ export interface BattleEvent {
   isCrit: boolean;
   killed: boolean;
   skillId?: SkillId;
+  comboTitle?: string;
   isManual?: boolean;
   isDouble?: boolean;
   lightningProc?: boolean;
@@ -248,10 +325,26 @@ export interface BattleEvent {
   lootName?: string;
 }
 
+export type BarAnchor = 'bottom' | 'top' | 'bottom-left' | 'bottom-right' | 'free';
+export type BarScale = 0.85 | 1 | 1.15;
+
+export interface DisplayInfo {
+  index: number;
+  isPrimary: boolean;
+  width: number;
+  height: number;
+  label: string;
+}
+
 export interface ElectronAPI {
   isElectron: boolean;
   setMode: (mode: 'full' | 'bar') => Promise<'full' | 'bar'>;
+  setBarOptions?: (opts: { anchor?: BarAnchor; scale?: BarScale; displayIndex?: number }) => Promise<boolean>;
+  setClickThrough?: (enabled: boolean) => Promise<boolean>;
+  getDisplays?: () => Promise<DisplayInfo[]>;
+  onClickThroughChanged?: (cb: (enabled: boolean) => void) => () => void;
   minimize: () => Promise<void>;
+  toggleMaximize?: () => Promise<boolean>;
   hideToTray?: () => Promise<void>;
   close: () => Promise<void>;
   toggleVisibility?: () => Promise<boolean>;
