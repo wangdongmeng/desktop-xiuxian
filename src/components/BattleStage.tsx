@@ -539,9 +539,9 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
     moveIndex: 0,
     combo: 0,
     comboTimer: 0,
-    lastSeq: 0,
-    lastEnemySeq: 0,
-    lastHealSeq: 0,
+    lastSeq: useGameStore.getState().battleEvent?.seq ?? 0,
+    lastEnemySeq: useGameStore.getState().enemyAttackEvent?.seq ?? 0,
+    lastHealSeq: useGameStore.getState().healEvent?.seq ?? 0,
   });
 
   // React to Enemy Counterattack -> dark crimson projectile from monster to player!
@@ -1068,11 +1068,12 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
     if (!ctx) return;
 
     let rafId = 0;
-    let lastTime = performance.now();
+    let lastTime = 0;
 
     const render = (now: number) => {
+      rafId = requestAnimationFrame(render);
       // Hit-stop micro freeze on dramatic kills for punchy impact!
-      const rawDt = Math.min(0.05, (now - lastTime) / 1000);
+      const rawDt = lastTime === 0 ? 0.016 : Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
       lastTime = now;
       const fx = fxRef.current;
       let dt = rawDt;
@@ -1515,9 +1516,9 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
           fx.waves.splice(i, 1);
           continue;
         }
-        const p = 1 - wv.life / wv.maxLife;
+        const p = Math.max(0, Math.min(1, 1 - wv.life / wv.maxLife));
         const eased = 1 - Math.pow(1 - p, 3);
-        const curR = wv.radius + (wv.maxRadius - wv.radius) * eased;
+        const curR = Math.max(0.5, wv.radius + (wv.maxRadius - wv.radius) * eased);
         const alpha = 1 - p;
         ctx.save();
         ctx.globalAlpha = alpha * 0.8;
@@ -1658,7 +1659,6 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
       }
 
       ctx.restore();
-      rafId = requestAnimationFrame(render);
     };
 
     rafId = requestAnimationFrame(render);

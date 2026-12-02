@@ -58,7 +58,7 @@ export const TribulationOverlay: React.FC<Props> = ({
 
     let rafId = 0;
     const render = (now: number) => {
-      const elapsed = (now - startTime) / 1000;
+      const elapsed = Math.max(0, (now - startTime) / 1000);
       const dpr = window.devicePixelRatio || 1;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
