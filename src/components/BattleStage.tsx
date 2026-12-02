@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RARITY_META, SKILLS } from '../game/data';
-import { locArtifactName, locRarity, locSkill } from '../game/i18n';
+import { locArtifactName, locComboTitle, locRarity, locSkill } from '../game/i18n';
 import { drawDetailedBoss, drawDetailedCultivator, drawDetailedMonster, drawDetailedPet } from '../game/inkSprites';
 import { computeStats, useGameStore } from '../game/store';
 import { MonsterDef, PetId, Rarity } from '../game/types';
@@ -623,12 +623,15 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
       });
     }
 
+    const curLocale = useGameStore.getState().locale ?? 'zh';
     fx.dmgNums.push({
       x: px + (Math.random() - 0.5) * 16,
       y: py - (compact ? 14 : 26),
       vx: (Math.random() - 0.5) * 20,
       vy: compact ? -34 : -48,
-      text: enemyAttackEvent.isHeavy ? `妖王重击 -${enemyAttackEvent.damage}!` : `-${enemyAttackEvent.damage}`,
+      text: enemyAttackEvent.isHeavy
+        ? `${curLocale === 'zh' ? '妖王重击' : 'Boss Smash'} -${enemyAttackEvent.damage}!`
+        : `-${enemyAttackEvent.damage}`,
       color: '#dc2626',
       size: enemyAttackEvent.isHeavy ? (compact ? 12 : 15) : compact ? 10 : 12,
       life: 0.9,
@@ -779,7 +782,7 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
 
     const curLocale = useGameStore.getState().locale ?? 'zh';
     if (battleEvent.comboTitle) {
-      setSkillBanner(battleEvent.comboTitle);
+      setSkillBanner(locComboTitle(battleEvent.comboTitle, curLocale));
       setTimeout(() => setSkillBanner(null), 1300);
     } else if (skId) {
       const sk = SKILLS.find((item) => item.id === skId);
@@ -1672,7 +1675,11 @@ export const BattleStage: React.FC<Props> = ({ compact = false }) => {
   return (
     <div
       onClick={handleCanvasClick}
-      title="点击战场可施展「弹指剑气」加速斩妖并积攒剑意！"
+      title={
+        (state.locale ?? 'zh') === 'zh'
+          ? '点击战场可施展「弹指剑气」加速斩妖并积攒剑意！'
+          : 'Click arena to cast Sword Qi and charge Sword Intent!'
+      }
       className={`relative w-full overflow-hidden rounded-xl border cursor-crosshair select-none app-no-drag transition-colors ${
         isTreasureGoblin
           ? 'border-gold-500 ring-2 ring-gold-500/60 shadow-lg'

@@ -92,9 +92,9 @@ export const DesktopBarView: React.FC<Props> = ({ onExpand }) => {
             <div className="flex items-center justify-between gap-1">
               <span
                 className="font-serif font-bold text-xs text-ink-900 truncate"
-                title={`${state.daoName || '青云散人'} · ${realmLoc.name}`}
+                title={`${state.daoName || (locale === 'zh' ? '青云散人' : 'Azure Cloud Daoist')} · ${realmLoc.name}`}
               >
-                {state.daoName ? `${state.daoName}·` : ''}{realmLoc.name}
+                {state.daoName && (locale === 'zh' || state.daoName !== '青云散人') ? `${state.daoName}·` : ''}{realmLoc.name}
               </span>
               <span className="text-[10px] text-jade-600 font-medium whitespace-nowrap">+{qiPerSec}/s</span>
             </div>
@@ -213,7 +213,7 @@ export const DesktopBarView: React.FC<Props> = ({ onExpand }) => {
               <button
                 type="button"
                 onClick={state.toggleMute}
-                title={state.muted ? '开启音效' : '静音'}
+                title={state.muted ? (locale === 'zh' ? '开启音效' : 'Unmute') : locale === 'zh' ? '静音' : 'Mute'}
                 className="flex-1 py-1 rounded-lg bg-paper-200/80 hover:bg-paper-300/80 text-ink-700 flex items-center justify-center transition"
               >
                 {state.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}

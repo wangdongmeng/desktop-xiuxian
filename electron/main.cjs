@@ -182,15 +182,22 @@ function createTray() {
     ? nativeImage.createFromPath(iconCandidate).resize({ width: 18, height: 18 })
     : nativeImage.createEmpty();
 
+  const isZh = (app.getLocale() || 'zh').toLowerCase().startsWith('zh');
   tray = new Tray(icon);
-  tray.setToolTip('桌面修仙录 · 按 Cmd/Ctrl+Shift+X 快速隐身');
+  tray.setToolTip(
+    isZh
+      ? '桌面修仙录 · 按 Cmd/Ctrl+Shift+X 快速隐身'
+      : 'Desktop Xiuxian · Cmd/Ctrl+Shift+X Boss Key'
+  );
   if (process.platform === 'darwin') {
     tray.setTitle('仙');
   }
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: '显示 / 隐藏（老板键 Cmd/Ctrl+Shift+X）',
+      label: isZh
+        ? '显示 / 隐藏（老板键 Cmd/Ctrl+Shift+X）'
+        : 'Show / Hide (Boss Key Cmd/Ctrl+Shift+X)',
       click: () => {
         if (!mainWindow) return;
         if (mainWindow.isVisible()) mainWindow.hide();
@@ -198,7 +205,9 @@ function createTray() {
       },
     },
     {
-      label: '切换幽灵穿透（防误触 Cmd/Ctrl+Shift+T）',
+      label: isZh
+        ? '切换幽灵穿透（防误触 Cmd/Ctrl+Shift+T）'
+        : 'Toggle Ghost Click-Through (Cmd/Ctrl+Shift+T)',
       click: () => {
         if (!mainWindow || currentMode !== 'bar') return;
         applyClickThrough(!isClickThrough);
@@ -206,12 +215,12 @@ function createTray() {
     },
     { type: 'separator' },
     {
-      label: '打开存档目录 (Steam Cloud)',
+      label: isZh ? '打开存档目录 (Steam Cloud)' : 'Open Save Folder (Steam Cloud)',
       click: () => shell.openPath(getSaveDir()),
     },
     { type: 'separator' },
     {
-      label: '退出《桌面修仙录》',
+      label: isZh ? '退出《桌面修仙录》' : 'Quit Desktop Xiuxian',
       click: () => {
         isQuitting = true;
         app.quit();

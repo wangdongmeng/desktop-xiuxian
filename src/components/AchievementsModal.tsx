@@ -1,6 +1,7 @@
 import React from 'react';
 import { Award, CheckCircle2, Lock, X } from 'lucide-react';
 import { ACHIEVEMENTS } from '../game/data';
+import { locAchievement } from '../game/i18n';
 import { computeStats, useGameStore } from '../game/store';
 
 interface Props {
@@ -88,6 +89,7 @@ export const AchievementsModal: React.FC<Props> = ({ onClose }) => {
         <div className="flex-1 overflow-y-auto p-5 pt-3 grid grid-cols-2 gap-2.5">
           {ACHIEVEMENTS.map((ach) => {
             const done = unlockedSet.has(ach.id);
+            const achLoc = locAchievement(ach, locale);
             return (
               <div
                 key={ach.id}
@@ -105,18 +107,18 @@ export const AchievementsModal: React.FC<Props> = ({ onClose }) => {
                       <Lock className="w-3.5 h-3.5 text-ink-400 shrink-0" />
                     )}
                     <span className={`font-serif font-bold text-xs truncate ${done ? 'text-ink-900' : 'text-ink-600'}`}>
-                      {ach.title}
+                      {achLoc.title}
                     </span>
                   </div>
-                  <p className="mt-1 text-[10px] text-ink-600 leading-snug">{ach.desc}</p>
+                  <p className="mt-1 text-[10px] text-ink-600 leading-snug">{achLoc.desc}</p>
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-[10px] font-bold text-gold-600 whitespace-nowrap">
-                    +{ach.rewardStones} 石
+                    +{ach.rewardStones} {locale === 'zh' ? '石' : 'St'}
                   </div>
                   {ach.rewardPills && (
                     <div className="text-[9px] font-bold text-cinnabar-600 whitespace-nowrap">
-                      破境丹×{ach.rewardPills}
+                      {locale === 'zh' ? `破境丹×${ach.rewardPills}` : `Pill ×${ach.rewardPills}`}
                     </div>
                   )}
                 </div>

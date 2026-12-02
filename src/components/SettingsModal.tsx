@@ -54,10 +54,10 @@ export const SettingsModal: React.FC<Props> = ({ onClose, onNotify }) => {
     try {
       await navigator.clipboard.writeText(str);
       setCopied(true);
-      onNotify('存档码已复制到剪贴板，可妥善备份！');
+      onNotify(locale === 'zh' ? '存档码已复制到剪贴板，可妥善备份！' : 'Save code copied to clipboard!');
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      onNotify('复制失败，请手动保存');
+      onNotify(locale === 'zh' ? '复制失败，请手动保存' : 'Copy failed — please save manually.');
     }
   };
 
@@ -132,9 +132,13 @@ export const SettingsModal: React.FC<Props> = ({ onClose, onNotify }) => {
                 type="button"
                 onClick={() => {
                   const pool =
-                    cultivatorGender === 'female'
-                      ? ['清霜仙子', '云梦道姑', '紫霞真人', '青莲仙姬', '揽月散人', '摸鱼仙子']
-                      : ['青云散人', '摸鱼真君', '太虚剑仙', '逍遥道长', '九霄真人', '玄清居士'];
+                    locale === 'zh'
+                      ? cultivatorGender === 'female'
+                        ? ['清霜仙子', '云梦道姑', '紫霞真人', '青莲仙姬', '揽月散人', '摸鱼仙子']
+                        : ['青云散人', '摸鱼真君', '太虚剑仙', '逍遥道长', '九霄真人', '玄清居士']
+                      : cultivatorGender === 'female'
+                        ? ['Frost Fairy', 'Cloud Maiden', 'Violet Lotus', 'Moon Sage', 'Jade Sylph', 'Idle Fairy']
+                        : ['Azure Daoist', 'Idle Lord', 'Void Sword', 'Cloud Walker', 'Nine Heavens', 'Jade Hermit'];
                   const pick = pool[Math.floor(Math.random() * pool.length)];
                   setDaoName(pick);
                 }}

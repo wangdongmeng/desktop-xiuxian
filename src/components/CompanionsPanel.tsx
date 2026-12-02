@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Award, Gift, Heart, MessageCircle, Sparkles } from 'lucide-react';
 import { ACHIEVEMENTS, CORE_NPCS, ENDINGS, PET_STAGE_NAMES, PETS } from '../game/data';
-import { locAchievement, locNpc, locPet, t } from '../game/i18n';
+import { locAchievement, locDaoPetBond, locEnding, locNpc, locPet, locPetStage, t } from '../game/i18n';
 import { computeStats, useGameStore } from '../game/store';
 
 interface Props {
@@ -10,12 +10,12 @@ interface Props {
 
 type SubTab = 'npcs' | 'pets' | 'reinc';
 
-function getTimeSlot(): { key: 'morning' | 'noon' | 'afternoon' | 'night'; label: string } {
+function getTimeSlot(locale: 'zh' | 'en'): { key: 'morning' | 'noon' | 'afternoon' | 'night'; label: string } {
   const h = new Date().getHours();
-  if (h >= 6 && h < 11) return { key: 'morning', label: '辰巳·上午' };
-  if (h >= 11 && h < 14) return { key: 'noon', label: '午时·正午' };
-  if (h >= 14 && h < 19) return { key: 'afternoon', label: '申酉·午后' };
-  return { key: 'night', label: '亥子·夜深' };
+  if (h >= 6 && h < 11) return { key: 'morning', label: locale === 'zh' ? '辰巳·上午' : 'Morning' };
+  if (h >= 11 && h < 14) return { key: 'noon', label: locale === 'zh' ? '午时·正午' : 'Noon' };
+  if (h >= 14 && h < 19) return { key: 'afternoon', label: locale === 'zh' ? '申酉·午后' : 'Afternoon' };
+  return { key: 'night', label: locale === 'zh' ? '亥子·夜深' : 'Night' };
 }
 
 export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
@@ -24,7 +24,7 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
   const { activeBond, npcSummary } = computeStats(state);
   const [sub, setSub] = useState<SubTab>('npcs');
   const [npcReply, setNpcReply] = useState<string | null>(null);
-  const slot = getTimeSlot();
+  const slot = getTimeSlot(locale);
 
   return (
     <div className="space-y-3">
@@ -87,17 +87,17 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
               </span>
               {npcSummary.guAlchemyBonus > 0 && (
                 <span className="px-2 py-0.5 rounded-md border bg-cinnabar-500/15 border-cinnabar-500/50 text-cinnabar-600 font-bold">
-                  ✦ 炼丹双产 +25%
+                  {locale === 'zh' ? '✦ 炼丹双产 +25%' : '✦ Alchemy 2× +25%'}
                 </span>
               )}
               {npcSummary.suCombatHealPct > 0 && (
                 <span className="px-2 py-0.5 rounded-md border bg-jade-500/15 border-jade-500/50 text-jade-600 font-bold">
-                  ✦ 斩妖回血 +4%
+                  {locale === 'zh' ? '✦ 斩妖回血 +4%' : '✦ Kill Heal +4%'}
                 </span>
               )}
               {npcSummary.qianLuckBonus > 0 && (
                 <span className="px-2 py-0.5 rounded-md border bg-gold-500/20 border-gold-500/60 text-gold-600 font-bold">
-                  ✦ 掉宝福缘 +{npcSummary.qianLuckBonus}
+                  {locale === 'zh' ? `✦ 掉宝福缘 +${npcSummary.qianLuckBonus}` : `✦ Loot Luck +${npcSummary.qianLuckBonus}`}
                 </span>
               )}
             </div>
@@ -298,13 +298,18 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
       {/* 2. Living Pets Sub-tab */}
       {sub === 'pets' && (
         <div className="space-y-3">
-          {activeBond && (
-            <div className="px-3 py-2 rounded-xl bg-gold-100/90 border border-gold-500/70 flex items-center gap-2 text-xs">
-              <Sparkles className="w-4 h-4 text-gold-600 shrink-0" />
-              <span className="font-serif font-bold text-ink-900">人宠流派羁绊激活【{activeBond.title}】</span>
-              <span className="text-ink-700">{activeBond.desc}</span>
-            </div>
-          )}
+          {activeBond && (() => {
+            const bondLoc = locDaoPetBond(activeBond.daoPath, activeBond.petId, activeBond.title, activeBond.desc, locale);
+            return (
+              <div className="px-3 py-2 rounded-xl bg-gold-100/90 border border-gold-500/70 flex items-center gap-2 text-xs">
+                <Sparkles className="w-4 h-4 text-gold-600 shrink-0" />
+                <span className="font-serif font-bold text-ink-900">
+                  {locale === 'zh' ? `人宠流派羁绊激活【${bondLoc.title}】` : `Dao-Pet Bond Active [${bondLoc.title}]`}
+                </span>
+                <span className="text-ink-700">{bondLoc.desc}</span>
+              </div>
+            );
+          })()}
 
           <div className="grid grid-cols-1 gap-2.5">
             {PETS.map((pet) => {
@@ -312,7 +317,15 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
               const owned = state.ownedPets.includes(pet.id);
               const active = state.activePet === pet.id;
               const ps = state.petStates?.[pet.id];
-              const branch = ps?.evolutionBranch ? pet.branches.find((b) => b.id === ps.evolutionBranch) : null;
+              const branch = ps?.evolutionBranch ? petLoc.branches.find((b) => b.id === ps.evolutionBranch) : null;
+              const actIdx = ps ? pet.activities.indexOf(ps.activity) : -1;
+              const actText = ps
+                ? locale === 'zh'
+                  ? ps.activity
+                  : actIdx >= 0
+                    ? petLoc.activities[actIdx] ?? ps.activity
+                    : petLoc.activities[0]
+                : '';
 
               return (
                 <div
@@ -324,7 +337,7 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                   <div className="flex items-start gap-3">
                     <img
                       src={`./portraits/pet_${pet.id}.jpg`}
-                      alt={pet.name}
+                      alt={petLoc.name}
                       className="w-16 h-16 rounded-xl object-cover border-2 border-gold-500/50 shrink-0 shadow-sm bg-paper-50"
                     />
                     <div className="flex-1 min-w-0">
@@ -334,12 +347,12 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                             {branch ? branch.name : petLoc.name}
                           </span>
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-paper-200 text-ink-700">
-                            {owned && ps ? PET_STAGE_NAMES[ps.stage] : petLoc.title}
+                            {owned && ps ? locPetStage(ps.stage, PET_STAGE_NAMES[ps.stage], locale) : petLoc.title}
                           </span>
-                          <span className="text-[10px] text-jade-600">#{pet.personality}</span>
+                          <span className="text-[10px] text-jade-600">#{petLoc.personality}</span>
                           {owned && ps && (
                             <span className="text-[10px] text-cinnabar-600">
-                              心情：{ps.mood} · ♥{ps.affinity}
+                              {locale === 'zh' ? `心情：${ps.mood}` : `Mood: ${ps.mood}`} · ♥{ps.affinity}
                             </span>
                           )}
                         </div>
@@ -368,8 +381,12 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                       {owned && ps && (
                         <>
                           <div className="mt-1.5 flex items-center justify-between text-[10px] text-ink-500">
-                            <span>此刻动态：{ps.activity}</span>
-                            <span>成长经验：{ps.exp}（满 80 成熟期可觉醒分支）</span>
+                            <span>{locale === 'zh' ? `此刻动态：${actText}` : `Now: ${actText}`}</span>
+                            <span>
+                              {locale === 'zh'
+                                ? `成长经验：${ps.exp}（满 80 成熟期可觉醒分支）`
+                                : `EXP: ${ps.exp} (Evolve at 80 Mature)`}
+                            </span>
                           </div>
 
                           {/* Interact Buttons */}
@@ -379,7 +396,7 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                               onClick={() => onNotify(state.petInteract(pet.id, 'pat').msg)}
                               className="px-2.5 py-1 rounded-lg bg-paper-50 hover:bg-jade-100/70 border border-paper-300 text-ink-800 text-[11px] font-medium flex items-center gap-1"
                             >
-                              <Heart className="w-3 h-3 text-cinnabar-500" /> 抚摸 (+8成长)
+                              <Heart className="w-3 h-3 text-cinnabar-500" /> {t(locale, 'petPat')}
                             </button>
                             <button
                               type="button"
@@ -391,13 +408,13 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                                   : 'bg-paper-200 text-ink-500 cursor-not-allowed'
                               }`}
                             >
-                              投喂灵草×2 (+22成长)
+                              {t(locale, 'petFeed')}
                             </button>
 
                             {/* Branch Evolution Choices once Mature (stage >= 2) */}
                             {ps.stage >= 2 && !ps.evolutionBranch && (
                               <div className="flex items-center gap-1.5 ml-auto">
-                                {pet.branches.map((br) => (
+                                {petLoc.branches.map((br) => (
                                   <button
                                     key={br.id}
                                     type="button"
@@ -405,7 +422,7 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                                     title={br.bonusDesc}
                                     className="px-2 py-1 rounded-lg bg-cinnabar-600 hover:bg-cinnabar-500 text-paper-50 text-[10px] font-bold animate-pulse"
                                   >
-                                    觉醒·{br.name}
+                                    {locale === 'zh' ? `觉醒·${br.name}` : `Evolve · ${br.name}`}
                                   </button>
                                 ))}
                               </div>
@@ -415,7 +432,9 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                           {/* Pet Memories */}
                           {ps.memories.length > 0 && (
                             <div className="mt-2 pt-1.5 border-t border-paper-300/60 text-[10px] text-ink-600 space-y-0.5">
-                              <div className="font-serif font-bold text-ink-700">📖 成长记忆：</div>
+                              <div className="font-serif font-bold text-ink-700">
+                                {locale === 'zh' ? '📖 成长记忆：' : '📖 Growth Memories:'}
+                              </div>
                               {ps.memories.slice(0, 2).map((m, i) => (
                                 <div key={i} className="truncate">
                                   · {m}
@@ -441,11 +460,14 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-serif font-bold text-sm text-ink-900">
-                  轮回转世与五大飞升结局（第 {state.reincarnations + 1} 世 · 因果 +{state.reincarnations * 35}%）
+                  {locale === 'zh'
+                    ? `轮回转世与五大飞升结局（第 ${state.reincarnations + 1} 世 · 因果 +${state.reincarnations * 35}%）`
+                    : `Reincarnation & 5 Ascension Endings (Life #${state.reincarnations + 1} · Karma +${state.reincarnations * 35}%)`}
                 </h3>
                 <p className="text-[10px] text-ink-500">
-                  古盒连环传承：{state.storyChainStage}/3 幕
-                  {state.storyChainStage >= 3 ? '（已觉醒仙帝传承 +25%！）' : '（触发奇遇推进）'}
+                  {locale === 'zh'
+                    ? `古盒连环传承：${state.storyChainStage}/3 幕${state.storyChainStage >= 3 ? '（已觉醒仙帝传承 +25%！）' : '（触发奇遇推进）'}`
+                    : `Ancient Legacy Chain: Act ${state.storyChainStage}/3${state.storyChainStage >= 3 ? ' (Emperor Legacy +25% Active!)' : ' (Advance via Encounters)'}`}
                 </p>
               </div>
               <button
@@ -457,24 +479,27 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                     : 'bg-paper-200 text-ink-500'
                 }`}
               >
-                兵解转世（需金丹）
+                {t(locale, 'reincBtn')}
               </button>
             </div>
             <div className="grid grid-cols-5 gap-1.5">
               {ENDINGS.map((end) => {
                 const unlocked = state.unlockedEndings.includes(end.id);
+                const endLoc = locEnding(end.id, end.title, end.desc, locale);
                 return (
                   <div
                     key={end.id}
-                    title={end.desc}
+                    title={endLoc.desc}
                     className={`p-2 rounded-lg border text-center ${
                       unlocked
                         ? 'bg-gold-100/90 border-gold-500 text-gold-600 font-bold'
                         : 'bg-paper-200/45 border-paper-300/60 text-ink-500'
                     }`}
                   >
-                    <div className="font-serif text-[11px]">{end.title}</div>
-                    <div className="text-[9px] mt-0.5">{unlocked ? '已证道' : '未解锁'}</div>
+                    <div className="font-serif text-[11px]">{endLoc.title}</div>
+                    <div className="text-[9px] mt-0.5">
+                      {unlocked ? (locale === 'zh' ? '已证道' : 'Unlocked') : locale === 'zh' ? '未解锁' : 'Locked'}
+                    </div>
                   </div>
                 );
               })}
@@ -498,8 +523,14 @@ export const CompanionsPanel: React.FC<Props> = ({ onNotify }) => {
                   </div>
                   <div className="mt-1 text-[10px] text-ink-600">{achLoc.desc}</div>
                   <div className="mt-1 text-[10px] text-jade-600 font-medium flex flex-wrap gap-x-1">
-                    <span className="whitespace-nowrap">奖：灵石+{ach.rewardStones}</span>
-                    {ach.rewardPills && <span className="whitespace-nowrap">· 破境丹×{ach.rewardPills}</span>}
+                    <span className="whitespace-nowrap">
+                      {locale === 'zh' ? `奖：灵石+${ach.rewardStones}` : `Reward: Stones +${ach.rewardStones}`}
+                    </span>
+                    {ach.rewardPills && (
+                      <span className="whitespace-nowrap">
+                        {locale === 'zh' ? `· 破境丹×${ach.rewardPills}` : `· Pill ×${ach.rewardPills}`}
+                      </span>
+                    )}
                   </div>
                 </div>
               );

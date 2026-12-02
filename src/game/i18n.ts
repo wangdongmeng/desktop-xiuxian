@@ -3,12 +3,14 @@ import {
   ArtifactAffix,
   BuildingDef,
   DaoPathDef,
+  DestinyDef,
   EncounterEvent,
   NpcDef,
   PetDef,
   Rarity,
   RealmDef,
   SecretGround,
+  SkillComboDef,
   SkillDef,
 } from './types';
 
@@ -311,15 +313,124 @@ export function locCraft(key: string, zhTitle: string, locale: Locale) {
   return locale === 'zh' ? zhTitle : CRAFT_EN[key] ?? zhTitle;
 }
 
-const DAO_EN: Record<string, { name: string; tag: string; desc: string }> = {
-  sword: { name: 'Void Sword', tag: 'Extreme DPS', desc: 'Sword ATK +30%, Crit +8%.' },
-  alchemy: { name: 'Pill Cauldron', tag: 'Double Pills', desc: 'All Alchemy crafting yields 2x output.' },
-  beast: { name: 'Beast Tamer', tag: '2x Pet Buff', desc: 'Active Spirit Pet bonuses are doubled.' },
-  body: { name: 'Vajra Body', tag: 'Unbreakable', desc: 'Max HP +60%, tank Boss heavy strikes.' },
-  slacking: { name: 'Idle Dao', tag: 'Max Slacking', desc: 'All Idle Stance bonuses +55%.' },
+const DAO_EN: Record<
+  string,
+  {
+    name: string;
+    tag: string;
+    desc: string;
+    synergyTip: string;
+    milestones: { lv: number; title: string; desc: string }[];
+  }
+> = {
+  sword: {
+    name: 'Void Sword',
+    tag: 'Extreme DPS',
+    desc: 'Sword ATK +30%, Crit +8%, specialized in slaying Bosses.',
+    synergyTip: 'Recommended: Sword Skill Tree + Twin-Strike/Boss Slayer affixes + Spirit Fox',
+    milestones: [
+      { lv: 3, title: 'Keen Sword Intent', desc: 'All Sword skill CDs -18%, basic Sword Qi DMG +25%' },
+      { lv: 6, title: 'Sword Unity', desc: 'Extends [Unleash] Burst duration to 15s' },
+      { lv: 9, title: 'Myriad Homage', desc: 'Every 3rd active skill casts a free 220% Sword Rain follow-up!' },
+    ],
+  },
+  alchemy: {
+    name: 'Pill Cauldron',
+    tag: 'Double Pills',
+    desc: 'Heal & Breakthrough pill brewing yields 2x output with steady combat regen.',
+    synergyTip: 'Recommended: Herb Garden × Pill Room synergy + Mystic Tree + Golden Dragon',
+    milestones: [
+      { lv: 3, title: 'Elixir Fury', desc: 'Using a Heal Pill grants 8s [Pill Fury] (+30% Sword ATK)' },
+      { lv: 6, title: 'Pill-Fed Blade', desc: '+2% permanent ATK per 10 pills owned (up to +60%)' },
+      { lv: 9, title: 'Nine-Turn Pill', desc: '25% chance on brewing to trigger a massive Qi enlightenment!' },
+    ],
+  },
+  beast: {
+    name: 'Beast Tamer',
+    tag: '2x Pet Buff',
+    desc: 'All active Spirit Pet stat bonuses are doubled!',
+    synergyTip: 'Recommended: Bind all 4 Spirit Pets + Spirit Spring × Beast Yard synergy',
+    milestones: [
+      { lv: 3, title: 'Beast Synergy', desc: 'Active pet empowers basic attacks & skills with +20% Spirit Beast DMG' },
+      { lv: 6, title: 'Beast Chorus', desc: 'Bound but inactive pets also grant 40% of their stat bonuses!' },
+      { lv: 9, title: 'Divine Descent', desc: '20% chance on hit for a Spirit Beast frenzy (+120% True DMG)!' },
+    ],
+  },
+  body: {
+    name: 'Vajra Body',
+    tag: 'Tank & Thorns',
+    desc: 'Max HP +60%, reflects 35% of incoming demon damage back.',
+    synergyTip: 'Recommended: Enhance Robe (+10) at Tailor Workshop + Spirit Turtle',
+    milestones: [
+      { lv: 3, title: 'Indestructible', desc: 'Damage reflection surges from 35% to 65% against Bosses' },
+      { lv: 6, title: 'Blood-Forged Edge', desc: 'Converts 1.5% of Max HP directly into bonus Sword ATK!' },
+      { lv: 9, title: 'Berserk Blood', desc: 'Below 60% HP, attacks gain 12% Lifesteal — stronger when wounded!' },
+    ],
+  },
+  slacking: {
+    name: 'Idle Dao',
+    tag: 'Hidden Spec',
+    desc: 'All Idle Stance bonuses +55%, faster encounters — ascend effortlessly!',
+    synergyTip: 'Recommended: Thunder Fortune combo + Fortune affix + Focus Retreat',
+    milestones: [
+      { lv: 3, title: 'Lucky Slacker', desc: 'Doubles Wandering Black Market rate & speeds up encounters' },
+      { lv: 6, title: 'Wealth Is Power', desc: '+3% ATK per 500 Spirit Stones held (up to +80% ATK!)' },
+      { lv: 9, title: 'Effortless Ascent', desc: 'Focus Retreat rewards ×1.5 & 100% full offline gains!' },
+    ],
+  },
 };
 export function locDaoPath(p: DaoPathDef, locale: Locale) {
-  return locale === 'zh' ? { name: p.name, tag: p.tag, desc: p.desc } : DAO_EN[p.id] ?? p;
+  if (locale === 'zh') return p;
+  const en = DAO_EN[p.id];
+  return en ? { ...p, ...en } : p;
+}
+
+const SKILL_COMBO_EN: Record<string, { name: string; triggerName: string; tag: string; desc: string }> = {
+  thunder_sword: {
+    name: 'Thunder-Sword',
+    triggerName: 'Sky Thunder Sword Slash',
+    tag: 'Burst Combo',
+    desc: 'Follow [Violet Thunder] Shock with [Azure Lotus / Myriad Swords] for +80% bonus Thunder-Sword True DMG!',
+  },
+  break_wanjian: {
+    name: 'Shatter-Slayer',
+    triggerName: 'One Sword Breaks All',
+    tag: 'Boss Killer',
+    desc: 'Follow [Armor Piercer] with [Myriad Swords / Immortal-Slaying Array] for 1.5× ultimate combo DMG!',
+  },
+  thunder_farm: {
+    name: 'Thunder Fortune',
+    triggerName: 'Speed Farm Aura',
+    tag: 'Dungeon Farm',
+    desc: 'Passive Aura: All Thunder skill CDs -20%, normal mob artifact drop rate +30%!',
+  },
+  endless_life: {
+    name: 'Endless Vitality',
+    triggerName: 'Dao of Nature',
+    tag: 'Idle Sustain',
+    desc: 'Casting [Qi Circulation] also restores 15% Max HP and adds +18% Sword Intent!',
+  },
+  ultimate_cataclysm: {
+    name: 'Cataclysmic Dual',
+    triggerName: 'Chaos Immortal-Slaying Cataclysm',
+    tag: 'Dual Ultimate',
+    desc: 'Equip both Ultimates: Casting either deals +65% bonus Cataclysm True DMG with swords & lightning!',
+  },
+};
+
+export function locSkillCombo(c: SkillComboDef, locale: Locale): SkillComboDef {
+  if (locale === 'zh') return c;
+  const en = SKILL_COMBO_EN[c.id];
+  return en ? { ...c, ...en } : c;
+}
+
+export function locComboTitle(title: string, locale: Locale): string {
+  if (locale === 'zh') return title;
+  if (title.includes('雷剑合鸣')) return '⚡⚔️ Thunder-Sword · Sky Thunder Slash';
+  if (title.includes('破甲诛仙')) return '⚔️💥 Shatter-Slayer · One Sword Breaks All';
+  if (title.includes('混沌诛仙')) return '🔥⚡ Chaos Immortal-Slaying Cataclysm';
+  if (title.includes('万剑朝宗')) return '⚔️ Myriad Homage · Free Sword Rain';
+  return title;
 }
 
 const BUILDING_EN: Record<string, { name: string; desc: string }> = {
@@ -459,16 +570,114 @@ export function locNpc(npc: NpcDef, locale: Locale) {
   return en ? { ...npc, ...en } : npc;
 }
 
-const PET_EN: Record<string, { name: string; title: string; desc: string }> = {
-  fox: { name: 'Qingqiu Spirit Fox', title: 'Spirit Fox', desc: 'Boosts Qi gathering & Crit rate.' },
-  turtle: { name: 'Xuanwu Spirit Turtle', title: 'Spirit Turtle', desc: 'Boosts Breakthrough & Qi stability.' },
-  crane: { name: 'Lightning Spirit Crane', title: 'Thunder Crane', desc: 'Boosts Sword ATK & Crit strike.' },
-  dragon: { name: 'Primordial Gold Dragon', title: 'Golden Dragon', desc: 'Supreme all-around ATK, Qi & Stones.' },
+const PET_STAGE_EN = ['Hatchling', 'Juvenile', 'Mature', 'Awakened', 'Divine Beast'];
+export function locPetStage(stageIdx: number, zhName: string, locale: Locale): string {
+  return locale === 'zh' ? zhName : PET_STAGE_EN[stageIdx] ?? zhName;
+}
+
+const PET_EN: Record<
+  string,
+  {
+    name: string;
+    title: string;
+    personality: string;
+    desc: string;
+    activities: string[];
+    branches: Record<string, { name: string; tag: string; bonusDesc: string }>;
+  }
+> = {
+  fox: {
+    name: 'Qingqiu Spirit Fox',
+    title: 'Spirit Fox',
+    personality: 'Playful & Greedy',
+    desc: 'Qi Rate +20%, Sword ATK +10%. Loves sniffing your pill bottles.',
+    activities: ['Napping by the herb garden', 'Secretly sniffing your pill bottles', 'Chasing its own fluffy tail', 'Watching you slack off from the desk'],
+    branches: {
+      skyfire_fox: { name: 'Skyfire Nine-Tail', tag: 'Crit DPS', bonusDesc: 'ATK +22%, Crit +10%' },
+      moon_fox: { name: 'Moonlight Nine-Tail', tag: 'Qi Gathering', bonusDesc: 'Qi +35%, Crit +4%' },
+    },
+  },
+  turtle: {
+    name: 'Xuanwu Spirit Turtle',
+    title: 'Spirit Turtle',
+    personality: 'Chill & Laid-back',
+    desc: 'Breakthrough +8% permanently, Demon Spirit Stones +25%.',
+    activities: ['Sunbathing on a spirit spring rock', 'Sleeping soundly inside its shell', 'Munching spirit herbs slowly', 'Digging up a shiny stone in the pool'],
+    branches: {
+      xuanwu_guard: { name: 'Xuanwu Bastion', tag: 'Sturdy Guard', bonusDesc: 'ATK +18%, sturdy HP & defense' },
+      golden_turtle: { name: 'Fortune Gold-Shell', tag: 'Idle Wealth', bonusDesc: 'Qi +30%, abundant Spirit Stones' },
+    },
+  },
+  crane: {
+    name: 'Lightning Spirit Crane',
+    title: 'Thunder Crane',
+    personality: 'Proud & Aloof',
+    desc: 'Sword ATK +28%, Crit +12%, sharp sword aura.',
+    activities: ['Preening feathers atop the roof ridge', 'Inhaling nine-heaven violet lightning', 'Glaring down at mountain imps', 'Circling the sanctuary on patrol'],
+    branches: {
+      thunder_crane: { name: 'Celestial Thunder Crane', tag: 'Thunder DPS', bonusDesc: 'ATK +30%, Crit +12%' },
+      cloud_crane: { name: 'Azure Cloud Crane', tag: 'Wind Dao', bonusDesc: 'Qi +32%, ATK +15%' },
+    },
+  },
+  dragon: {
+    name: 'Primordial Gold Dragon',
+    title: 'Golden Dragon',
+    personality: 'Tsundere Guardian',
+    desc: 'ATK +48%, Qi +42%, Crit +15%, Breakthrough +10%!',
+    activities: ['Summoning spirit rain over the herb fields', 'Yawning atop the Spirit Array', 'Poking your flying sword with its whiskers', 'Staring disdainfully at passing demons'],
+    branches: {
+      candle_dragon: { name: 'Primordial Torch Dragon', tag: 'Blazing Might', bonusDesc: 'ATK +45%, Crit +15%' },
+      azure_dragon: { name: 'Abyssal Azure Dragon', tag: 'Storm Caller', bonusDesc: 'Qi +48%, ATK +22%' },
+    },
+  },
 };
 
 export function locPet(pet: PetDef, locale: Locale) {
-  if (locale === 'zh') return { name: pet.name, title: pet.title, desc: pet.desc };
-  return PET_EN[pet.id] ?? { name: pet.name, title: pet.title, desc: pet.desc };
+  if (locale === 'zh') {
+    return {
+      name: pet.name,
+      title: pet.title,
+      personality: pet.personality,
+      desc: pet.desc,
+      activities: pet.activities,
+      branches: pet.branches,
+    };
+  }
+  const en = PET_EN[pet.id];
+  if (!en) {
+    return {
+      name: pet.name,
+      title: pet.title,
+      personality: pet.personality,
+      desc: pet.desc,
+      activities: pet.activities,
+      branches: pet.branches,
+    };
+  }
+  return {
+    name: en.name,
+    title: en.title,
+    personality: en.personality,
+    desc: en.desc,
+    activities: en.activities,
+    branches: pet.branches.map((br) => ({
+      ...br,
+      ...(en.branches[br.id] ?? {}),
+    })),
+  };
+}
+
+const DAO_PET_BOND_EN: Record<string, { title: string; desc: string }> = {
+  'sword:fox': { title: 'Qingqiu Sword Shadow', desc: 'Void Sword × Spirit Fox: ATK +15%, Crit +8%' },
+  'slacking:turtle': { title: 'Eternal Slacker King', desc: 'Idle Dao × Spirit Turtle: Qi +30%, huge idle gains' },
+  'alchemy:dragon': { title: 'Dragonfire Alchemy', desc: 'Pill Cauldron × Golden Dragon: ATK +18%, Qi +25%' },
+  'beast:crane': { title: 'Celestial Beast Tamer', desc: 'Beast Tamer × Thunder Crane: ATK +25%, Crit +10%' },
+  'body:turtle': { title: 'Xuanwu Immortal Body', desc: 'Vajra Body × Spirit Turtle: ATK +15%, unshakable vitality' },
+};
+
+export function locDaoPetBond(daoPath: string, petId: string, zhTitle: string, zhDesc: string, locale: Locale) {
+  if (locale === 'zh') return { title: zhTitle, desc: zhDesc };
+  return DAO_PET_BOND_EN[`${daoPath}:${petId}`] ?? { title: zhTitle, desc: zhDesc };
 }
 
 const ACH_EN: Record<string, { title: string; desc: string }> = {
@@ -484,11 +693,63 @@ const ACH_EN: Record<string, { title: string; desc: string }> = {
   first_pet: { title: 'Spirit Companion', desc: 'Bind your first Spirit Pet.' },
   fish_5: { title: 'Master Angler', desc: 'Unlock 5 Fish Codex entries.' },
   sweeper_master: { title: 'Sweeper Sage', desc: 'Awaken Sweeper Legacy.' },
+  focus_1: { title: 'Focused Retreat', desc: 'Complete 1 Focus Timer retreat.' },
+  enhance_5: { title: 'Master Craftsman', desc: 'Enhance any equipped gear to +5.' },
+  skill_lv5: { title: 'Mystic Mastery', desc: 'Upgrade any active Mystic Art to Tier 5.' },
 };
 
 export function locAchievement(ach: AchievementDef, locale: Locale) {
   if (locale === 'zh') return { title: ach.title, desc: ach.desc };
   return ACH_EN[ach.id] ?? { title: ach.title, desc: ach.desc };
+}
+
+const ENDING_EN: Record<string, { title: string; desc: string }> = {
+  sword: { title: 'Sword Ascension', desc: 'One sword shatters all laws, soaring straight to the Nine Heavens.' },
+  alchemy: { title: 'Alchemy Immortal', desc: 'One cauldron balances heaven and earth; nine-turn elixirs save the realm.' },
+  beast: { title: 'Beast Saint', desc: 'All spirit beasts bow as you ascend alongside primordial guardians.' },
+  body: { title: 'Vajra Immortal', desc: 'Body forged into sanctity, enduring nine-heaven tribulation lightning unmoved.' },
+  slacking: { title: 'Idle Ascension', desc: 'No grinding, no stress — you literally napped your way to immortality!' },
+};
+
+export function locEnding(id: string, zhTitle: string, zhDesc: string, locale: Locale) {
+  if (locale === 'zh') return { title: zhTitle, desc: zhDesc };
+  return ENDING_EN[id] ?? { title: zhTitle, desc: zhDesc };
+}
+
+const DESTINY_EN: Record<string, { name: string; tag: string; desc: string }> = {
+  triple_sword: { name: 'Myriad Sword Barrage', tag: 'Sword Rain', desc: '35% chance on sword strike to launch an extra flying sword (+70% DMG).' },
+  crit_thunder: { name: 'Celestial Thunder Call', tag: 'Thunder Crit', desc: 'Every Crit strike summons Violet Thunder for +55% bonus lightning DMG.' },
+  blood_sword: { name: 'Sanguine Sword Intent', tag: 'Lifesteal', desc: 'Leech 6% of all damage dealt as HP — thrive in long battles.' },
+  golden_rain: { name: 'Heavenly Windfall', tag: 'Stone Rain', desc: '25% chance on demon kill to trigger Spirit Stone Rain (3× Stones).' },
+  treasure_hunter: { name: 'Child of Fortune', tag: 'Loot Luck', desc: 'Doubles Treasure Goblin spawn rate & boosts all artifact drop chances.' },
+  focus_master: { name: 'Lucid Sword Heart', tag: 'Fast Qi', desc: 'Permanent Qi Rate +35% and Sword Intent charge speed +50%.' },
+  boss_bane: { name: 'Demon-Slaying Lord', tag: 'Boss Killer', desc: 'Permanent +45% DMG against Guardian Bosses & Demon Tower Lords.' },
+  immortal_body: { name: 'Chaos Golden Body', tag: 'Iron Defense', desc: 'Permanent Max HP +45% and incoming demon damage reduced by 20%.' },
+  fast_cd: { name: 'Instant Mystic Arts', tag: 'Rapid Cast', desc: 'Reduces all active Mystic Art cooldowns by 30%.' },
+  alchemy_god: { name: 'Master of Pill & Blade', tag: 'All-Rounder', desc: 'Sword ATK +20% and +25% bonus double-yield chance in Alchemy.' },
+};
+
+export function locDestiny(d: DestinyDef, locale: Locale): DestinyDef {
+  if (locale === 'zh') return d;
+  const en = DESTINY_EN[d.id];
+  return en ? { ...d, ...en } : d;
+}
+
+export function locDestinyByName(zhName: string, locale: Locale): string {
+  if (locale === 'zh') return zhName;
+  const map: Record<string, string> = {
+    万剑连发: 'Myriad Sword Barrage',
+    九霄引雷诀: 'Celestial Thunder Call',
+    嗜血剑意: 'Sanguine Sword Intent',
+    天降横财: 'Heavenly Windfall',
+    气运之子: 'Child of Fortune',
+    剑心通明: 'Lucid Sword Heart',
+    斩魔真君: 'Demon-Slaying Lord',
+    混沌金身: 'Chaos Golden Body',
+    瞬发神通: 'Instant Mystic Arts',
+    丹器双绝: 'Master of Pill & Blade',
+  };
+  return map[zhName] ?? zhName;
 }
 
 const ARTIFACT_PREFIX_EN: Record<string, string> = {
@@ -511,18 +772,46 @@ const ARTIFACT_PREFIX_EN: Record<string, string> = {
 };
 
 const ARTIFACT_NOUN_EN: Record<string, string> = {
+  // crown
+  玉冠: 'Jade Crown',
+  莲冠: 'Lotus Crown',
+  紫金冠: 'Violet-Gold Crown',
+  仙簪: 'Immortal Hairpin',
+  // sword
   飞剑: 'Flying Sword',
   灵刃: 'Spirit Blade',
-  青锋: 'Edge',
+  青锋: 'Azure Edge',
   剑匣: 'Sword Box',
+  // necklace
+  灵珠链: 'Spirit Bead Necklace',
+  星辰佩: 'Starlight Pendant',
+  天珠链: 'Celestial Bead Chain',
+  乾坤链: 'Cosmos Necklace',
+  // talisman
   灵符: 'Talisman',
   玉佩: 'Jade Pendant',
   镇魂印: 'Soul Seal',
   八卦镜: 'Bagua Mirror',
+  // robe
   道袍: 'Dao Robe',
   云裳: 'Cloud Vestment',
   鹤氅: 'Crane Cloak',
   法衣: 'Mystic Robe',
+  // bracer
+  护腕: 'Bracer',
+  玄铁臂: 'Iron Vambrace',
+  灵纹袖: 'Rune Sleeves',
+  金刚腕: 'Vajra Bracer',
+  // pants
+  道裤: 'Dao Greaves',
+  流云裳: 'Flowing Cloud Skirt',
+  踏星履: 'Starstep Boots',
+  云纹靴: 'Cloud Boots',
+  // ring
+  灵戒: 'Spirit Ring',
+  须弥戒: 'Meru Ring',
+  乾坤戒: 'Cosmos Ring',
+  仙印戒: 'Immortal Signet',
 };
 
 export function locArtifactName(name: string, locale: Locale): string {
@@ -550,16 +839,24 @@ export function locAffix(affix: ArtifactAffix, locale: Locale) {
   return { ...affix, ...(AFFIX_EN[affix.id] ?? {}) };
 }
 
-const SYNERGY_EN: Record<string, string> = {
-  syn_herb: 'Spirit Harvest',
-  syn_beast: 'Spring Beasts',
-  syn_dao: 'Dao Insight',
-  syn_alchemy: 'Fresh Brew',
-  syn_forge: 'Spirit Forge',
+const SYNERGY_DETAIL_EN: Record<string, { title: string; pair: string; effect: string }> = {
+  syn_herb: { title: 'Spirit Harvest', pair: 'Spirit Array × Herb Garden', effect: 'Herbs +1, Qi Rate +12%' },
+  syn_beast: { title: 'Spring Beasts', pair: 'Spirit Spring × Beast Yard', effect: 'Pet Bonus +30%, Max HP +15%' },
+  syn_dao: { title: 'Dao Insight', pair: 'Scripture Hall × Dao Altar', effect: 'Qi Rate +25%, Skill CD -20%' },
+  syn_alchemy: { title: 'Fresh Brew', pair: 'Pill Room × Herb Garden', effect: 'Alchemy 2× Chance +35%' },
+  syn_forge: { title: 'Spirit Forge', pair: 'Forge Hall × Spirit Array', effect: 'Sword ATK +22%, Crit +6%' },
 };
 
 export function locSynergyTitle(id: string, zhTitle: string, locale: Locale): string {
-  return locale === 'zh' ? zhTitle : SYNERGY_EN[id] ?? zhTitle;
+  return locale === 'zh' ? zhTitle : SYNERGY_DETAIL_EN[id]?.title ?? zhTitle;
+}
+
+export function locSynergyDetail(
+  id: string,
+  zh: { title: string; pair: string; effect: string },
+  locale: Locale
+) {
+  return locale === 'zh' ? zh : SYNERGY_DETAIL_EN[id] ?? zh;
 }
 
 const ENCOUNTER_EN: Record<string, { title: string; story: string; choices: { label: string; hint: string }[] }> = {
@@ -669,9 +966,50 @@ export function locOfflineStory(line: string, locale: Locale): string {
 export function locLogText(text: string, locale: Locale): string {
   if (locale === 'zh') return text;
   if (text.startsWith('道友初入仙途')) return 'You begin your cultivation journey beneath Azure Cloud Mountain.';
-  if (text.includes('施展【小周天吐纳】')) {
+  if (text.includes('觉醒逆天改命')) {
+    const m = text.match(/【([^】]+)】/);
+    return `✦ Awakened Destiny Talent [${m ? locDestinyByName(m[1], 'en') : 'Destiny'}]!`;
+  }
+  if (text.includes('施展【小周天吐纳') || text.includes('周天灵气暴涨')) {
     const m = text.match(/\+(\d+)/);
     return `Cast [Qi Circulation], Spirit Qi surged +${m ? m[1] : ''}!`;
+  }
+  if (text.includes('鸿蒙仙帝诀')) {
+    const nums = text.match(/\+(\d+)/g) ?? [];
+    return `👑 Cast [Primordial Edict]: HP ${nums[0] ?? ''}, Qi ${nums[1] ?? ''}, Sword Intent 100%!`;
+  }
+  if (text.includes('青木回春术')) {
+    const m = text.match(/\+(\d+)/);
+    return `Cast [Jade Rejuvenate], restored HP +${m ? m[1] : ''}!`;
+  }
+  if (text.includes('太极乾坤阵')) {
+    return '☯️ Deployed [Taiji Array]: +35% All DMG, other skill CDs -3s!';
+  }
+  if (text.includes('触发神通合击')) {
+    const titleMatch = text.match(/【([^】]+)】/);
+    const dmgMatch = text.match(/爆出\s*(\d+)/);
+    return `✦ Skill Combo [${titleMatch ? locComboTitle(titleMatch[1], 'en') : 'Combo'}] dealt ${dmgMatch ? dmgMatch[1] : ''} DMG!`;
+  }
+  if (text.includes('人剑合一·无双爆发')) {
+    const dur = text.match(/(\d+)\s*秒/)?.[1] ?? '10';
+    return `[Unrivaled Burst] ${dur}s of 2× Attack Speed & 100% Crit!`;
+  }
+  if (text.includes('灵巧闪避了')) {
+    return '💨 Nimble footwork! Dodged the demon strike!';
+  }
+  if (text.includes('自动吞服【回春丹】')) {
+    const m = text.match(/\+(\d+)/);
+    return `Auto-consumed [Heal Pill], restored HP +${m ? m[1] : ''}!`;
+  }
+  if (text.includes('狂暴重击')) {
+    const m = text.match(/-(\d+)/);
+    return `Boss unleashed a Heavy Strike: HP -${m ? m[1] : ''}!`;
+  }
+  if (text.includes('身受重伤')) {
+    return 'Severely wounded! Lost some Qi & Stones. Recovering for 10s (or use a Heal Pill).';
+  }
+  if (text.includes('重伤调息完毕')) {
+    return 'Recovery complete! Steadied your Qi and returned to battle.';
   }
   if (text.includes('御剑斩杀')) {
     const stones = text.match(/灵石\+(\d+)/)?.[1] ?? '';
@@ -689,6 +1027,27 @@ export function locLogText(text: string, locale: Locale): string {
   }
   if (text.includes('突破成功')) {
     return '✦ Breakthrough succeeded! Your cultivation realm has ascended!';
+  }
+  if (text.includes('渡劫失败')) {
+    return 'Tribulation failed! Your Qi dispersed slightly — gather pills and try again.';
+  }
+  if (text.includes('切换副业挂机')) {
+    return 'Switched background gathering profession.';
+  }
+  if (text.includes('闭关番茄钟') || text.includes('专注闭关')) {
+    return '🍅 Focus Retreat updated — steady mind brings abundant Qi!';
+  }
+  if (text.includes('云游黑市')) {
+    return '🏮 A Wandering Black Market merchant has arrived with rare treasures!';
+  }
+  if (text.includes('解锁神通') || text.includes('升至')) {
+    return '✦ Mystic Art unlocked or upgraded!';
+  }
+  if (text.includes('强化至') || text.includes('淬锋') || text.includes('洗炼')) {
+    return '✦ Artifact enhanced or reforged!';
+  }
+  if (text.includes('流派') && (text.includes('重') || text.includes('择定'))) {
+    return '✦ Dao Path refined — combat & cultivation power increased!';
   }
   return text;
 }
@@ -734,20 +1093,68 @@ export function locPetQuip(quip: string, locale: Locale): string {
 
 export function locToastMsg(msg: string, locale: Locale): string {
   if (locale === 'zh') return msg;
-  const forgeMatch = msg.match(/锻造成功：([^·]+)·([^！!]+)/);
+  if (msg.includes('觉醒逆天改命')) {
+    const m = msg.match(/【([^】]+)】/);
+    return `✦ Awakened Destiny [${m ? locDestinyByName(m[1], 'en') : 'Talent'}]!`;
+  }
+  const forgeMatch = msg.match(/(?:锻造|织造)成功：([^·]+)·([^！!]+)/);
   if (forgeMatch) {
     const rMap: Record<string, string> = { 凡品: 'Common', 灵品: 'Spirit', 玄品: 'Mystic', 仙品: 'Immortal' };
     const rEn = rMap[forgeMatch[1]] ?? forgeMatch[1];
     const artEn = locArtifactName(forgeMatch[2], 'en');
-    return `Forged: ${rEn} · ${artEn}!`;
+    return `${msg.includes('织造') ? 'Woven' : 'Forged'}: ${rEn} · ${artEn}!`;
   }
-  if (msg.includes('已调整 2.5D 仙山洞府风水布局')) return 'Updated 2.5D Sanctuary Feng Shui layout!';
+  if (msg.includes('已调整 2.5D 仙山洞府风水布局') || msg.includes('已调整洞府风水布局')) {
+    return 'Updated Sanctuary Feng Shui layout!';
+  }
   if (msg.includes('成功建造')) return 'Sanctuary building constructed!';
+  if (msg.includes('已达最高等级') || msg.includes('已满级')) return 'Already at max level!';
   if (msg.includes('灵石不足')) return 'Not enough Spirit Stones!';
-  if (msg.includes('玄铁矿不足')) return 'Not enough Iron Ore!';
+  if (msg.includes('玄铁矿不足') || msg.includes('玄铁不足')) return 'Not enough Iron Ore!';
+  if (msg.includes('灵草不足')) return 'Not enough Spirit Herbs!';
   if (msg.includes('突破至')) return 'Higher cultivation realm required!';
   if (msg.includes('已踏入下一关')) return 'Advanced to the next Secret Ground!';
   if (msg.includes('新手指引')) return 'Guide step claimed! Rewards added!';
+  if (msg.includes('存档码已复制')) return 'Save code copied to clipboard!';
+  if (msg.includes('复制失败')) return 'Copy failed — please save manually.';
+  if (msg.includes('存档导入成功')) return 'Save imported successfully!';
+  if (msg.includes('存档码格式无效')) return 'Invalid save code format!';
+  if (msg.includes('回春丹，气血大复')) return 'Used Heal Pill — HP restored!';
+  if (msg.includes('熔炼闲置法宝')) {
+    const m = msg.match(/\+(\d+)/);
+    return `Smelted idle artifacts: Spirit Stones +${m ? m[1] : 0}!`;
+  }
+  if (msg.includes('暂无可熔炼')) return 'No unlocked Common/Spirit/Mystic gear to smelt.';
+  if (msg.includes('强化成功') || msg.includes('强化至')) {
+    const lv = msg.match(/\+(\d+)/)?.[1];
+    return lv ? `Enhanced successfully to +${lv}!` : 'Gear enhanced successfully!';
+  }
+  if (msg.includes('洗炼成功') || msg.includes('词条已重铸')) return 'Artifact affix reforged!';
+  if (msg.includes('暂无装备') || msg.includes('请先穿戴')) return 'Please equip an item in this slot first.';
+  if (msg.includes('神通') && msg.includes('升至')) {
+    const lv = msg.match(/(\d+)\s*重/)?.[1];
+    return lv ? `Mystic Art upgraded to Tier ${lv}!` : 'Mystic Art upgraded!';
+  }
+  if (msg.includes('已装备') || msg.includes('已卸下')) return 'Skill loadout updated!';
+  if (msg.includes('套路最多')) return 'Max 4 skills per preset!';
+  if (msg.includes('流派已突破') || msg.includes('修至')) {
+    const lv = msg.match(/(\d+)\s*重/)?.[1];
+    return lv ? `Dao Path ascended to Tier ${lv}!` : 'Dao Path upgraded!';
+  }
+  if (msg.includes('已购得') || msg.includes('黑市')) return 'Black Market purchase complete!';
+  if (msg.includes('已售罄')) return 'Already sold out!';
+  if (msg.includes('道号已更新')) return 'Dao Name updated!';
+  if (msg.includes('激活成功')) return 'Full Edition unlocked! Welcome, Immortal!';
+  if (msg.includes('激活码无效')) return 'Invalid activation code. Please check and retry.';
+  if (msg.includes('摸了摸') || msg.includes('互动撒娇') || msg.includes('蹭了蹭')) {
+    const stones = msg.match(/灵石\+(\d+)/)?.[1];
+    const qi = msg.match(/修为\+(\d+)/)?.[1];
+    return `Your Spirit Pet nuzzles happily!${stones ? ` Stones +${stones}` : ''}${qi ? ` Qi +${qi}` : ''}`;
+  }
+  if (msg.includes('进化') || msg.includes('分支')) return 'Spirit Pet evolution complete!';
+  if (msg.includes('已领取信物')) return 'Companion Keepsake claimed!';
+  if (msg.includes('赠礼') || msg.includes('好感')) return 'Companion affinity increased!';
+  if (msg.includes('兵解转世')) return 'Reincarnated! Permanent Karma bonus increased!';
   return msg;
 }
 

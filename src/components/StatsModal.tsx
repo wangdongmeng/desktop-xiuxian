@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Shield, Sparkles, Swords, Wind, X } from 'lucide-react';
 import { DAO_PATHS, DESTINY_TALENTS, getActiveSkillCombos, RARITY_META, SLOT_LABEL } from '../game/data';
-import { locAffix, locArtifactName, locRarity, locRealm, locSlot } from '../game/i18n';
+import { locAffix, locArtifactName, locDaoPath, locDestiny, locRarity, locRealm, locSkillCombo, locSlot } from '../game/i18n';
 import { computeStats, getEnhanceCost, MAX_ENHANCE_LEVEL, useGameStore } from '../game/store';
 import { EquipSlot, Rarity } from '../game/types';
 
@@ -113,11 +113,11 @@ export const StatsModal: React.FC<Props> = ({ onClose, onNotify }) => {
         <div className="px-5 py-3 border-b border-paper-300/80 bg-paper-100/85 flex items-center justify-between gap-2 shrink-0">
           <div>
             <h3 className="font-serif font-bold text-base text-ink-900">
-              🧘 {locale === 'zh' ? `八格仙装与属性详录 · 「${state.daoName || '青云散人'}」` : `8-Slot Gear & Stats · ${state.daoName || 'Cultivator'}`}
+              🧘 {locale === 'zh' ? `八格仙装与属性详录 · 「${state.daoName || '青云散人'}」` : `8-Slot Gear & Stats · ${state.daoName && state.daoName !== '青云散人' ? state.daoName : 'Cultivator'}`}
             </h3>
             <p className="text-[11px] text-ink-500">
               {realmLoc.name}
-              {daoDef ? ` · ${daoDef.name} ${daoLv}重` : ''} · 灵石 {state.stones} · 灵草 {state.herbs} · 玄铁 {state.ores}
+              {daoDef ? ` · ${locDaoPath(daoDef, locale).name} ${locale === 'zh' ? `${daoLv}重` : `Lv.${daoLv}`}` : ''} · {locale === 'zh' ? `灵石 ${state.stones} · 灵草 ${state.herbs} · 玄铁 ${state.ores}` : `Stones ${state.stones} · Herbs ${state.herbs} · Ore ${state.ores}`}
             </p>
           </div>
           <button
@@ -155,7 +155,11 @@ export const StatsModal: React.FC<Props> = ({ onClose, onNotify }) => {
                     />
                   </div>
                   <div className="mt-1.5 text-[10px] font-serif font-bold text-ink-700 text-center">
-                    {state.daoName || '青云散人'}
+                    {locale === 'zh'
+                      ? state.daoName || '青云散人'
+                      : state.daoName && state.daoName !== '青云散人'
+                        ? state.daoName
+                        : 'Azure Daoist'}
                   </div>
                 </div>
 
@@ -183,15 +187,15 @@ export const StatsModal: React.FC<Props> = ({ onClose, onNotify }) => {
                       </span>
                     </div>
                     <div className="mt-1 text-[10px] text-ink-700 flex flex-wrap gap-x-2 gap-y-0.5">
-                      <span>攻+{selItem.atkBonus}</span>
-                      {(selItem.defBonus ?? 0) > 0 && <span className="text-jade-700 font-bold">防+{selItem.defBonus}</span>}
-                      <span>灵+{selItem.qiRateBonus}%</span>
-                      <span>暴+{selItem.critBonus}%</span>
-                      {(selItem.dodgeBonus ?? 0) > 0 && <span className="text-sky-700 font-bold">闪+{selItem.dodgeBonus}%</span>}
+                      <span>{locale === 'zh' ? '攻' : 'ATK'}+{selItem.atkBonus}</span>
+                      {(selItem.defBonus ?? 0) > 0 && <span className="text-jade-700 font-bold">{locale === 'zh' ? '防' : 'DEF'}+{selItem.defBonus}</span>}
+                      <span>{locale === 'zh' ? '灵' : 'Qi'}+{selItem.qiRateBonus}%</span>
+                      <span>{locale === 'zh' ? '暴' : 'Crit'}+{selItem.critBonus}%</span>
+                      {(selItem.dodgeBonus ?? 0) > 0 && <span className="text-sky-700 font-bold">{locale === 'zh' ? '闪' : 'Dodge'}+{selItem.dodgeBonus}%</span>}
                     </div>
                     {selItem.affix && (
                       <div className="mt-0.5 text-[10px] text-cinnabar-600 font-medium">
-                        ★ {locAffix(selItem.affix, locale).name}：{locAffix(selItem.affix, locale).desc}
+                        ★ {locAffix(selItem.affix, locale).name}{locale === 'zh' ? '：' : ': '}{locAffix(selItem.affix, locale).desc}
                       </div>
                     )}
                   </div>
@@ -207,8 +211,12 @@ export const StatsModal: React.FC<Props> = ({ onClose, onNotify }) => {
                       }`}
                     >
                       {selIsMax
-                        ? '已满级'
-                        : `强化(${selCost.herbs > 0 ? `草${selCost.herbs}` : `铁${selCost.ores}`}·石${selCost.stones})`}
+                        ? locale === 'zh'
+                          ? '已满级'
+                          : 'Max Lv'
+                        : locale === 'zh'
+                          ? `强化(${selCost.herbs > 0 ? `草${selCost.herbs}` : `铁${selCost.ores}`}·石${selCost.stones})`
+                          : `Up(${selCost.herbs > 0 ? `${selCost.herbs}H` : `${selCost.ores}O`}·${selCost.stones}S)`}
                     </button>
                     <button
                       type="button"
@@ -220,13 +228,16 @@ export const StatsModal: React.FC<Props> = ({ onClose, onNotify }) => {
                           : 'bg-paper-200 text-ink-500 cursor-not-allowed'
                       }`}
                     >
-                      🎲 洗炼(3铁·80石)
+                      {locale === 'zh' ? '🎲 洗炼(3铁·80石)' : '🎲 Reforge(3O·80S)'}
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="text-xs text-ink-500 text-center py-1">
-                  {SLOT_EMOJI[selectedSlot]} 【{SLOT_LABEL[selectedSlot]}】暂未穿戴装备，可前往秘境刷宝或在「历练副业」的炼器炉/裁缝坊定向打造！
+                  {SLOT_EMOJI[selectedSlot]}{' '}
+                  {locale === 'zh'
+                    ? `【${SLOT_LABEL[selectedSlot]}】暂未穿戴装备，可前往秘境刷宝或在「历练副业」的炼器炉/裁缝坊定向打造！`
+                    : `[${locSlot(selectedSlot, SLOT_LABEL[selectedSlot], locale)}] is empty — farm Secret Grounds or craft gear in Idle Life!`}
                 </div>
               )}
             </div>
@@ -241,37 +252,43 @@ export const StatsModal: React.FC<Props> = ({ onClose, onNotify }) => {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="p-2.5 rounded-xl bg-paper-100 border border-paper-300/80">
-                  <div className="text-[10px] text-ink-500">御剑攻击</div>
+                  <div className="text-[10px] text-ink-500">{locale === 'zh' ? '御剑攻击' : 'Sword ATK'}</div>
                   <div className="font-mono font-bold text-base text-cinnabar-600">{stats.atk}</div>
-                  <div className="text-[9px] text-ink-500">预估秒伤 {estDps}</div>
+                  <div className="text-[9px] text-ink-500">{locale === 'zh' ? `预估秒伤 ${estDps}` : `Est. DPS ${estDps}`}</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-paper-100 border border-paper-300/80">
                   <div className="text-[10px] text-ink-500 flex items-center gap-1">
-                    <Shield className="w-3 h-3 text-jade-600" /> 护体防御
+                    <Shield className="w-3 h-3 text-jade-600" /> {locale === 'zh' ? '护体防御' : 'Defense'}
                   </div>
                   <div className="font-mono font-bold text-base text-jade-700">{stats.defense}</div>
-                  <div className="text-[9px] text-jade-600 font-medium">实时减伤 {stats.dmgReducePct}%</div>
+                  <div className="text-[9px] text-jade-600 font-medium">
+                    {locale === 'zh' ? `实时减伤 ${stats.dmgReducePct}%` : `DMG Reduction ${stats.dmgReducePct}%`}
+                  </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-paper-100 border border-paper-300/80">
                   <div className="text-[10px] text-ink-500 flex items-center gap-1">
-                    <Wind className="w-3 h-3 text-sky-600" /> 身法闪避
+                    <Wind className="w-3 h-3 text-sky-600" /> {locale === 'zh' ? '身法闪避' : 'Dodge Rate'}
                   </div>
                   <div className="font-mono font-bold text-base text-sky-700">{stats.dodgeChance}%</div>
-                  <div className="text-[9px] text-ink-500">下装/玉符提升</div>
+                  <div className="text-[9px] text-ink-500">{locale === 'zh' ? '下装/玉符提升' : 'From Greaves / Talisman'}</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-paper-100 border border-paper-300/80">
-                  <div className="text-[10px] text-ink-500">气血上限</div>
+                  <div className="text-[10px] text-ink-500">{locale === 'zh' ? '气血上限' : 'Max HP'}</div>
                   <div className="font-mono font-bold text-sm text-ink-900 mt-0.5">
                     {state.playerHp}/{stats.maxHp}
                   </div>
-                  <div className="text-[9px] text-ink-500">吸血 {stats.lifestealPct}% · 反伤 {stats.thornsPct}%</div>
+                  <div className="text-[9px] text-ink-500">
+                    {locale === 'zh'
+                      ? `吸血 ${stats.lifestealPct}% · 反伤 ${stats.thornsPct}%`
+                      : `Leech ${stats.lifestealPct}% · Thorns ${stats.thornsPct}%`}
+                  </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-paper-100 border border-paper-300/80">
-                  <div className="text-[10px] text-ink-500">天雷会心（暴击）</div>
+                  <div className="text-[10px] text-ink-500">{locale === 'zh' ? '天雷会心（暴击）' : 'Crit Rate'}</div>
                   <div className="font-mono font-bold text-sm text-gold-600">{stats.critChance}%</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-paper-100 border border-paper-300/80">
-                  <div className="text-[10px] text-ink-500">吐纳修为 / 灵石</div>
+                  <div className="text-[10px] text-ink-500">{locale === 'zh' ? '吐纳修为 / 灵石' : 'Qi/s & Stones'}</div>
                   <div className="font-mono font-bold text-xs text-jade-700">
                     +{stats.qiPerSec}/s · {Math.round(stats.stoneMult * 100)}%
                   </div>
@@ -281,28 +298,45 @@ export const StatsModal: React.FC<Props> = ({ onClose, onNotify }) => {
 
             <div className="p-3 rounded-xl bg-paper-100/80 border border-paper-300/70 space-y-1.5 text-[11px]">
               <div className="font-serif font-bold text-ink-800 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-gold-600" /> 当前套装与羁绊
+                <Sparkles className="w-3.5 h-3.5 text-gold-600" /> {locale === 'zh' ? '当前套装与羁绊' : 'Active Sets & Bonds'}
               </div>
               <div className="text-ink-600">
-                · 套装共鸣：
+                {locale === 'zh' ? '· 套装共鸣：' : '· Gear Set: '}
                 <span className="font-bold text-gold-700">
                   {stats.equipSetBonus.tier !== 'none'
-                    ? `${stats.equipSetBonus.name} (攻/灵+${stats.equipSetBonus.atkPct}% 暴+${stats.equipSetBonus.critBonus}% 闪+${stats.equipSetBonus.dodgeBonus}%)`
-                    : '穿齐 4件 / 8件 灵/玄/仙品激活'}
+                    ? locale === 'zh'
+                      ? `${stats.equipSetBonus.name} (攻/灵+${stats.equipSetBonus.atkPct}% 暴+${stats.equipSetBonus.critBonus}% 闪+${stats.equipSetBonus.dodgeBonus}%)`
+                      : `${stats.equipSetBonus.tier.toUpperCase()} Set (ATK/Qi +${stats.equipSetBonus.atkPct}% Crit +${stats.equipSetBonus.critBonus}% Dodge +${stats.equipSetBonus.dodgeBonus}%)`
+                    : locale === 'zh'
+                      ? '穿齐 4件 / 8件 灵/玄/仙品激活'
+                      : 'Equip 4 / 8 Spirit+ pieces to activate'}
                 </span>
               </div>
               <div className="text-ink-600">
-                · 神通合击：
+                {locale === 'zh' ? '· 神通合击：' : '· Skill Combos: '}
                 <span className="font-bold text-cinnabar-600">
-                  {activeCombos.length > 0 ? activeCombos.map((c) => c.name).join('、') : '暂无'}
+                  {activeCombos.length > 0
+                    ? activeCombos.map((c) => locSkillCombo(c, locale).name).join(locale === 'zh' ? '、' : ', ')
+                    : locale === 'zh'
+                      ? '暂无'
+                      : 'None'}
                 </span>
               </div>
               <div className="text-ink-600">
-                · 逆天改命（{state.destinies?.length ?? 0}/{DESTINY_TALENTS.length}）：
+                {locale === 'zh'
+                  ? `· 逆天改命（${state.destinies?.length ?? 0}/${DESTINY_TALENTS.length}）：`
+                  : `· Destinies (${state.destinies?.length ?? 0}/${DESTINY_TALENTS.length}): `}
                 <span className="font-bold text-jade-700">
                   {(state.destinies?.length ?? 0) > 0
-                    ? state.destinies.map((id) => DESTINY_TALENTS.find((d) => d.id === id)?.name ?? id).join('、')
-                    : '暂无'}
+                    ? state.destinies
+                        .map((id) => {
+                          const d = DESTINY_TALENTS.find((item) => item.id === id);
+                          return d ? locDestiny(d, locale).name : id;
+                        })
+                        .join(locale === 'zh' ? '、' : ', ')
+                    : locale === 'zh'
+                      ? '暂无'
+                      : 'None'}
                 </span>
               </div>
             </div>

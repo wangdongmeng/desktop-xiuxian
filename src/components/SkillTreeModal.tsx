@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check, Lock, Sparkles, Swords, X, Zap } from 'lucide-react';
 import { getActiveSkillCombos, REALMS, SKILL_COMBOS, SKILLS } from '../game/data';
-import { locRealm, locSkill } from '../game/i18n';
+import { locRealm, locSkill, locSkillCombo } from '../game/i18n';
 import { getSkillUpgradeCost, MAX_SKILL_LEVEL, useGameStore } from '../game/store';
 import { SkillBranch, SkillId } from '../game/types';
 
@@ -140,7 +140,8 @@ export const SkillTreeModal: React.FC<Props> = ({ onClose, onNotify }) => {
                       const realmOk = state.realmId >= sk.minRealmId;
                       const canUnlock = !unlocked && prereqOk && realmOk && state.stones >= sk.unlockCost;
                       const skLoc = locSkill(sk, locale);
-                      const prereqName = sk.prereq ? SKILLS.find((x) => x.id === sk.prereq)?.name : null;
+                      const prereqDef = sk.prereq ? SKILLS.find((x) => x.id === sk.prereq) : null;
+                      const prereqName = prereqDef ? locSkill(prereqDef, locale).name : null;
 
                       return (
                         <React.Fragment key={sk.id}>
@@ -177,29 +178,31 @@ export const SkillTreeModal: React.FC<Props> = ({ onClose, onNotify }) => {
                                       : 'bg-paper-200 text-ink-600'
                                   }`}
                                 >
-                                  {sk.isUltimate ? '终极' : `T${sk.tier}`}
+                                  {sk.isUltimate ? (locale === 'zh' ? '终极' : 'ULT') : `T${sk.tier}`}
                                 </span>
                                 <span className="font-serif font-bold text-xs text-ink-900 truncate">
                                   {skLoc.name}
                                 </span>
                               </div>
                               <span className="text-[10px] font-mono text-ink-500 shrink-0">
-                                {unlocked ? `${skLv}重 · ${effCd}s` : `${sk.cooldownSec}s`}
+                                {unlocked ? `${locale === 'zh' ? `${skLv}重` : `Lv.${skLv}`} · ${effCd}s` : `${sk.cooldownSec}s`}
                               </span>
                             </div>
 
                             <div className="mt-1 flex items-center gap-1 flex-wrap">
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-paper-200/80 text-ink-700 font-medium">
-                                {sk.roleTag}
-                              </span>
+                              {locale === 'zh' && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-paper-200/80 text-ink-700 font-medium">
+                                  {sk.roleTag}
+                                </span>
+                              )}
                               {unlocked && skLv > 1 && (
                                 <span className="text-[9px] px-1.5 py-0.2 rounded bg-jade-100 text-jade-700 font-bold">
-                                  威力 +{(skLv - 1) * 18}%
+                                  {locale === 'zh' ? `威力 +${(skLv - 1) * 18}%` : `Power +${(skLv - 1) * 18}%`}
                                 </span>
                               )}
                               {sk.farmBonus && (
                                 <span className="text-[9px] px-1.5 py-0.2 rounded bg-gold-100 text-gold-700 font-bold">
-                                  刷本加成
+                                  {locale === 'zh' ? '刷本加成' : 'Farm Bonus'}
                                 </span>
                               )}
                             </div>
@@ -236,8 +239,12 @@ export const SkillTreeModal: React.FC<Props> = ({ onClose, onNotify }) => {
                                     onClick={() => onNotify(state.upgradeSkill(sk.id).msg)}
                                     title={
                                       isMaxLv
-                                        ? '已修至满重'
-                                        : `消耗 ${upgradeCost} 灵石升至 ${skLv + 1} 重（威力 +18%，冷却 -3%）`
+                                        ? locale === 'zh'
+                                          ? '已修至满重'
+                                          : 'Max Tier Reached'
+                                        : locale === 'zh'
+                                          ? `消耗 ${upgradeCost} 灵石升至 ${skLv + 1} 重（威力 +18%，冷却 -3%）`
+                                          : `Spend ${upgradeCost} Stones to reach Lv.${skLv + 1} (Power +18%, CD -3%)`
                                     }
                                     className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-bold transition whitespace-nowrap ${
                                       isMaxLv
@@ -273,12 +280,12 @@ export const SkillTreeModal: React.FC<Props> = ({ onClose, onNotify }) => {
                                   {!prereqOk ? (
                                     <>
                                       <Lock className="w-3 h-3" />
-                                      <span>需先解锁【{prereqName}】</span>
+                                      <span>{locale === 'zh' ? `需先解锁【${prereqName}】` : `Requires [${prereqName}]`}</span>
                                     </>
                                   ) : !realmOk ? (
                                     <>
                                       <Lock className="w-3 h-3" />
-                                      <span>需 {locRealm(REALMS[sk.minRealmId], locale).name}</span>
+                                      <span>{locale === 'zh' ? `需 ${locRealm(REALMS[sk.minRealmId], locale).name}` : `Req. ${locRealm(REALMS[sk.minRealmId], locale).name}`}</span>
                                     </>
                                   ) : (
                                     <>
@@ -315,9 +322,15 @@ export const SkillTreeModal: React.FC<Props> = ({ onClose, onNotify }) => {
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {SKILL_COMBOS.map((combo) => {
+              {SKILL_COMBOS.map((rawCombo) => {
+                const combo = locSkillCombo(rawCombo, locale);
                 const isActive = activeCombos.some((c) => c.id === combo.id);
-                const reqNames = combo.requires.map((id) => SKILLS.find((s) => s.id === id)?.name ?? id).join(' + ');
+                const reqNames = combo.requires
+                  .map((id) => {
+                    const sDef = SKILLS.find((s) => s.id === id);
+                    return sDef ? locSkill(sDef, locale).name : id;
+                  })
+                  .join(' + ');
                 return (
                   <div
                     key={combo.id}
@@ -329,17 +342,20 @@ export const SkillTreeModal: React.FC<Props> = ({ onClose, onNotify }) => {
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className={`font-serif font-bold ${isActive ? 'text-cinnabar-600' : 'text-ink-700'}`}>
-                        {isActive ? '✦ ' : ''}【{combo.name}】· {combo.triggerName}
+                        {isActive ? '✦ ' : ''}
+                        {locale === 'zh' ? `【${combo.name}】· ${combo.triggerName}` : `[${combo.name}] · ${combo.triggerName}`}
                       </span>
                       <span
                         className={`text-[9px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
                           isActive ? 'bg-gold-600 text-paper-50' : 'bg-paper-200 text-ink-500'
                         }`}
                       >
-                        {isActive ? '已激活' : combo.tag}
+                        {isActive ? (locale === 'zh' ? '已激活' : 'Active') : combo.tag}
                       </span>
                     </div>
-                    <div className="text-[10px] text-ink-500 mt-0.5">需同时上阵：{reqNames}</div>
+                    <div className="text-[10px] text-ink-500 mt-0.5">
+                      {locale === 'zh' ? `需同时上阵：${reqNames}` : `Requires: ${reqNames}`}
+                    </div>
                     <div className="text-[10px] text-ink-700 mt-0.5 leading-snug">{combo.desc}</div>
                   </div>
                 );

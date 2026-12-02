@@ -15,6 +15,14 @@ export function App() {
   const isBossFight = useGameStore((s) => s.isBossFight);
   const isTowerFight = useGameStore((s) => s.isTowerFight);
   const slackingMode = useGameStore((s) => s.slackingMode);
+  const locale = useGameStore((s) => s.locale ?? 'zh');
+
+  useEffect(() => {
+    document.title =
+      locale === 'zh'
+        ? '桌面修仙录 · 水墨摸鱼挂机修仙'
+        : 'Desktop Xiuxian · Ink-Wash Idle Cultivation';
+  }, [locale]);
 
   useEffect(() => {
     if (view === 'title' || gameSpeed === 0) return;
@@ -73,7 +81,9 @@ export function App() {
     return (
       <div className="w-screen h-screen bg-stone-200/60 flex flex-col items-center justify-end pb-6">
         <div className="mb-3 text-xs text-stone-500">
-          浏览器预览模式 · 在 Electron 客户端中此处为透明置顶的桌面底部摸鱼画卷条
+          {locale === 'zh'
+            ? '浏览器预览模式 · 在 Electron 客户端中此处为透明置顶的桌面底部摸鱼画卷条'
+            : 'Browser Preview Mode · In the Electron desktop app, this floats transparently at the bottom of your screen'}
         </div>
         <div className="w-[760px] h-[124px]">
           <DesktopBarView onExpand={() => goView('full')} />

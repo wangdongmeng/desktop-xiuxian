@@ -53,11 +53,13 @@ import {
   locArtifactName,
   locCraft,
   locDaoPath,
+  locDestiny,
   locFish,
   locGround,
   locLogText,
   locOfflineStory,
   locPetQuip,
+  locSkillCombo,
   locRarity,
   locRealm,
   locRoute,
@@ -183,7 +185,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
   const handleMeditate = () => {
     const gain = state.meditateClick();
     const id = `f_${Date.now()}_${Math.random()}`;
-    setFloats((prev) => [...prev.slice(-5), { id, text: `+${gain} 灵气`, color: 'text-jade-600' }]);
+    setFloats((prev) => [...prev.slice(-5), { id, text: `+${gain} ${locale === 'zh' ? '灵气' : 'Qi'}`, color: 'text-jade-600' }]);
     setTimeout(() => setFloats((prev) => prev.filter((f) => f.id !== id)), 850);
   };
 
@@ -195,7 +197,15 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
 
   const handleMelt = () => {
     const gained = state.meltTrash();
-    showToast(gained > 0 ? `熔炼闲置法宝，获灵石 +${gained}` : '暂无可熔炼的凡/灵/玄品法宝');
+    showToast(
+      gained > 0
+        ? locale === 'zh'
+          ? `熔炼闲置法宝，获灵石 +${gained}`
+          : `Smelted idle gear: Stones +${gained}`
+        : locale === 'zh'
+          ? '暂无可熔炼的凡/灵/玄品法宝'
+          : 'No unlocked Common/Spirit/Mystic gear to smelt'
+    );
   };
 
   const currentGround = SECRET_GROUNDS.find((g) => g.id === state.groundId) ?? SECRET_GROUNDS[0];
@@ -221,7 +231,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
 
         {/* Top Title & Resource Bar */}
         <header className="app-drag h-14 px-4 flex items-center justify-between gap-2 border-b border-paper-300/80 bg-paper-50/85 backdrop-blur-sm shrink-0">
-          <div className="flex items-center gap-2 shrink-0" title="老板键：Cmd+Shift+X（Windows: Ctrl+Shift+X）">
+          <div className="flex items-center gap-2 shrink-0" title={t(locale, 'bossKeyHint')}>
             <div className="w-7 h-7 rounded bg-cinnabar-600 text-paper-50 font-serif font-bold text-sm flex items-center justify-center shadow-sm shrink-0">
               仙
             </div>
@@ -237,19 +247,19 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
 
           {/* Resources */}
           <div className="flex items-center gap-1.5 text-xs font-medium shrink-0">
-            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-paper-100/90 border border-paper-300/70 whitespace-nowrap" title="灵石">
+            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-paper-100/90 border border-paper-300/70 whitespace-nowrap" title={locale === 'zh' ? '灵石' : 'Spirit Stones'}>
               <Gem className="w-3.5 h-3.5 text-gold-600 shrink-0" />
               <span className="font-bold text-gold-600">{state.stones}</span>
             </div>
-            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-paper-100/90 border border-paper-300/70 whitespace-nowrap" title="灵草">
+            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-paper-100/90 border border-paper-300/70 whitespace-nowrap" title={locale === 'zh' ? '灵草' : 'Spirit Herbs'}>
               <Leaf className="w-3.5 h-3.5 text-jade-600 shrink-0" />
               <span className="font-bold text-jade-600">{state.herbs}</span>
             </div>
-            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-paper-100/90 border border-paper-300/70 whitespace-nowrap" title="玄铁矿">
+            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-paper-100/90 border border-paper-300/70 whitespace-nowrap" title={locale === 'zh' ? '玄铁矿' : 'Iron Ore'}>
               <Hammer className="w-3.5 h-3.5 text-ink-700 shrink-0" />
               <span className="font-bold text-ink-800">{state.ores}</span>
             </div>
-            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-paper-100/90 border border-paper-300/70 whitespace-nowrap" title="破境丹">
+            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-paper-100/90 border border-paper-300/70 whitespace-nowrap" title={locale === 'zh' ? '破境丹' : 'Breakthrough Pills'}>
               <Flame className="w-3.5 h-3.5 text-cinnabar-600 shrink-0" />
               <span className="font-bold text-cinnabar-600">{state.breakPills}</span>
             </div>
@@ -263,7 +273,19 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   key={spd}
                   type="button"
                   onClick={() => state.setGameSpeed(spd)}
-                  title={spd === 0 ? '暂停' : spd === 1 ? '1倍速' : '2倍加速'}
+                  title={
+                    locale === 'zh'
+                      ? spd === 0
+                        ? '暂停'
+                        : spd === 1
+                          ? '1倍速'
+                          : '2倍加速'
+                      : spd === 0
+                        ? 'Pause'
+                        : spd === 1
+                          ? '1× Speed'
+                          : '2× Speed'
+                  }
                   className={`px-1.5 py-1 rounded-md text-[10px] font-bold flex items-center gap-0.5 whitespace-nowrap transition ${
                     state.gameSpeed === spd
                       ? 'bg-ink-900 text-paper-50 shadow-xs'
@@ -353,7 +375,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
               type="button"
               onClick={() => setShowSettings(true)}
               className="p-1.5 rounded-lg hover:bg-paper-200 text-ink-700 transition"
-              title="游戏设置、摸鱼条透明度与存档管理"
+              title={locale === 'zh' ? '游戏设置、摸鱼条透明度与存档管理' : 'Settings, Bar Opacity & Save Management'}
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -361,7 +383,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
               type="button"
               onClick={state.toggleMute}
               className="p-1.5 rounded-lg hover:bg-paper-200 text-ink-700 transition"
-              title={state.muted ? '开启音效' : '静音'}
+              title={state.muted ? (locale === 'zh' ? '开启音效' : 'Unmute') : locale === 'zh' ? '静音' : 'Mute'}
             >
               {state.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
@@ -369,7 +391,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
               type="button"
               onClick={onBackToTitle}
               className="p-1.5 rounded-lg hover:bg-paper-200 text-ink-700 transition"
-              title="返回水墨封面"
+              title={locale === 'zh' ? '返回水墨封面' : 'Back to Title Screen'}
             >
               <Home className="w-4 h-4" />
             </button>
@@ -379,7 +401,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   type="button"
                   onClick={() => window.electronAPI?.minimize()}
                   className="p-1.5 rounded-lg hover:bg-paper-200 text-ink-700 transition"
-                  title="最小化"
+                  title={locale === 'zh' ? '最小化' : 'Minimize'}
                 >
                   <Minimize2 className="w-4 h-4" />
                 </button>
@@ -387,7 +409,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   type="button"
                   onClick={() => window.electronAPI?.toggleMaximize?.()}
                   className="p-1.5 rounded-lg hover:bg-paper-200 text-ink-700 transition"
-                  title="放大 / 还原窗口（也可拖拽窗口边缘自由缩放）"
+                  title={locale === 'zh' ? '放大 / 还原窗口（也可拖拽窗口边缘自由缩放）' : 'Maximize / Restore Window'}
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                 </button>
@@ -395,7 +417,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   type="button"
                   onClick={() => window.electronAPI?.close()}
                   className="p-1.5 rounded-lg hover:bg-cinnabar-100 hover:text-cinnabar-600 text-ink-700 transition"
-                  title="退出"
+                  title={locale === 'zh' ? '退出' : 'Quit'}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -437,13 +459,23 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   <button
                     type="button"
                     onClick={() => {
-                      setDaoNameDraft(state.daoName || '青云散人');
+                      setDaoNameDraft(
+                        locale === 'zh'
+                          ? state.daoName || '青云散人'
+                          : state.daoName && state.daoName !== '青云散人'
+                            ? state.daoName
+                            : 'Azure Daoist'
+                      );
                       setEditingDaoName(true);
                     }}
                     title={locale === 'zh' ? '点击修改自定义道号' : 'Click to edit Daoist Title'}
                     className="px-2 py-0.5 rounded-md hover:bg-paper-200/80 text-xs font-serif font-bold text-ink-800 flex items-center gap-1 transition"
                   >
-                    <span>「{state.daoName || '青云散人'}」</span>
+                    <span>
+                      {locale === 'zh'
+                        ? `「${state.daoName || '青云散人'}」`
+                        : `[${state.daoName && state.daoName !== '青云散人' ? state.daoName : 'Azure Daoist'}]`}
+                    </span>
                     <span className="text-[10px] text-ink-400">✎</span>
                   </button>
                 )}
@@ -657,7 +689,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                   onClick={() => setTab('battle')}
                   className="mb-1.5 px-2 py-0.5 rounded-full bg-cinnabar-100 border border-cinnabar-500/40 text-[10px] text-cinnabar-600 font-bold whitespace-nowrap shrink-0 animate-pulse"
                 >
-                  重伤调息 {Math.ceil(state.recoverTimer)}s
+                  {t(locale, 'recoveringBadge', { s: Math.ceil(state.recoverTimer) })}
                 </button>
               )}
             </div>
@@ -700,7 +732,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                       type="button"
                       disabled={state.healPills <= 0 || state.playerHp >= maxHp}
                       onClick={() => {
-                        if (state.useHealPill()) showToast('吞服回春丹，气血大复！');
+                        if (state.useHealPill()) showToast(locale === 'zh' ? '吞服回春丹，气血大复！' : 'Used Heal Pill — HP restored!');
                       }}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-serif font-bold shrink-0 flex items-center gap-1 transition ${
                         lowHp && state.healPills > 0
@@ -709,7 +741,11 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                             ? 'bg-jade-600 hover:bg-jade-500 text-paper-50'
                             : 'bg-paper-200 text-ink-500 cursor-not-allowed'
                       }`}
-                      title="瞬回 55% 最大气血（在洞府丹房可用灵草炼制）"
+                      title={
+                        locale === 'zh'
+                          ? '瞬回 55% 最大气血（在洞府丹房可用灵草炼制）'
+                          : 'Instantly restores 55% Max HP (Brew in Cave Alchemy)'
+                      }
                     >
                       <Heart className="w-3.5 h-3.5 fill-current" />
                       <span>{t(locale, 'healPillBtn', { n: state.healPills })}</span>
@@ -859,7 +895,13 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                 <button
                                   key={sk.id}
                                   type="button"
-                                  title={`${skLoc.desc}${skLv > 1 ? `（第 ${skLv} 重：威力 +${(skLv - 1) * 18}%）` : ''}`}
+                                  title={`${skLoc.desc}${
+                                    skLv > 1
+                                      ? locale === 'zh'
+                                        ? `（第 ${skLv} 重：威力 +${(skLv - 1) * 18}%）`
+                                        : ` (Lv.${skLv}: Power +${(skLv - 1) * 18}%)`
+                                      : ''
+                                  }`}
                                   onClick={() => state.castSkill(sk.id)}
                                   className={`p-2 rounded-lg border text-left transition relative overflow-hidden ${
                                     ready
@@ -877,12 +919,12 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                       </span>
                                     ) : (
                                       <span className="text-[9px] font-mono text-jade-700 shrink-0">
-                                        {skLv}重
+                                        {locale === 'zh' ? `${skLv}重` : `Lv.${skLv}`}
                                       </span>
                                     )}
                                   </div>
                                   <div className="mt-0.5 text-[10px] text-ink-500 truncate">
-                                    {ready ? sk.roleTag : t(locale, 'skillCd')}
+                                    {ready ? (locale === 'zh' ? sk.roleTag : t(locale, 'skillClick')) : t(locale, 'skillCd')}
                                   </div>
                                 </button>
                               );
@@ -893,28 +935,31 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                             (state.enemyDebuffs?.shockTimer ?? 0) > 0 ||
                             (state.taijiBuffTimer ?? 0) > 0) && (
                             <div className="mt-2 flex items-center gap-1.5 flex-wrap text-[10px]">
-                              {activeCombos.map((c) => (
-                                <span
-                                  key={c.id}
-                                  title={c.desc}
-                                  className="px-1.5 py-0.5 rounded bg-amber-50 border border-gold-500/60 text-gold-700 font-serif font-bold cursor-help"
-                                >
-                                  ✦ 合击·{c.name}
-                                </span>
-                              ))}
+                              {activeCombos.map((rawC) => {
+                                const c = locSkillCombo(rawC, locale);
+                                return (
+                                  <span
+                                    key={c.id}
+                                    title={c.desc}
+                                    className="px-1.5 py-0.5 rounded bg-amber-50 border border-gold-500/60 text-gold-700 font-serif font-bold cursor-help"
+                                  >
+                                    {locale === 'zh' ? `✦ 合击·${c.name}` : `✦ Combo · ${c.name}`}
+                                  </span>
+                                );
+                              })}
                               {(state.enemyDebuffs?.armorBreakTimer ?? 0) > 0 && (
                                 <span className="px-1.5 py-0.5 rounded bg-cinnabar-100 text-cinnabar-600 font-bold">
-                                  破甲 {Math.ceil(state.enemyDebuffs.armorBreakTimer)}s
+                                  {locale === 'zh' ? '破甲' : 'Armor Break'} {Math.ceil(state.enemyDebuffs.armorBreakTimer)}s
                                 </span>
                               )}
                               {(state.enemyDebuffs?.shockTimer ?? 0) > 0 && (
                                 <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-bold">
-                                  感电 {Math.ceil(state.enemyDebuffs.shockTimer)}s
+                                  {locale === 'zh' ? '感电' : 'Shock'} {Math.ceil(state.enemyDebuffs.shockTimer)}s
                                 </span>
                               )}
                               {(state.taijiBuffTimer ?? 0) > 0 && (
                                 <span className="px-1.5 py-0.5 rounded bg-gold-100 text-gold-700 font-bold">
-                                  乾坤阵+35% {Math.ceil(state.taijiBuffTimer)}s
+                                  {locale === 'zh' ? '乾坤阵+35%' : 'Taiji +35%'} {Math.ceil(state.taijiBuffTimer)}s
                                 </span>
                               )}
                             </div>
@@ -1080,14 +1125,18 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-serif font-bold">
                         {equipSetBonus.tier !== 'none'
-                          ? `✦ 套装共鸣：【${equipSetBonus.name}】`
+                          ? locale === 'zh'
+                            ? `✦ 套装共鸣：【${equipSetBonus.name}】`
+                            : `✦ Gear Set Active: [${equipSetBonus.tier.toUpperCase()} Set]`
                           : locale === 'zh'
                             ? '✦ 八格仙装共鸣：穿齐 4件 / 8件 灵/玄/仙品激活套装加成'
                             : '✦ Set Bonus: Equip 4 / 8 Spirit+ items'}
                       </span>
                       {equipSetBonus.tier !== 'none' && (
                         <span className="text-[11px] font-bold text-cinnabar-600 whitespace-nowrap">
-                          攻/灵+{equipSetBonus.atkPct}% · 暴+{equipSetBonus.critBonus}% · 闪+{equipSetBonus.dodgeBonus}%
+                          {locale === 'zh'
+                            ? `攻/灵+${equipSetBonus.atkPct}% · 暴+${equipSetBonus.critBonus}% · 闪+${equipSetBonus.dodgeBonus}%`
+                            : `ATK/Qi +${equipSetBonus.atkPct}% · Crit +${equipSetBonus.critBonus}% · Dodge +${equipSetBonus.dodgeBonus}%`}
                         </span>
                       )}
                     </div>
@@ -1142,18 +1191,18 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                 )}
                               </div>
                               <div className="mt-1 text-[10px] text-ink-700 flex flex-wrap gap-x-1.5 gap-y-0.5">
-                                <span>攻+{item.atkBonus}</span>
-                                {(item.defBonus ?? 0) > 0 && <span className="text-jade-700">防+{item.defBonus}</span>}
-                                <span>灵+{item.qiRateBonus}%</span>
-                                <span>暴+{item.critBonus}%</span>
-                                {(item.dodgeBonus ?? 0) > 0 && <span className="text-sky-700">闪+{item.dodgeBonus}%</span>}
+                                <span>{locale === 'zh' ? '攻' : 'ATK'}+{item.atkBonus}</span>
+                                {(item.defBonus ?? 0) > 0 && <span className="text-jade-700">{locale === 'zh' ? '防' : 'DEF'}+{item.defBonus}</span>}
+                                <span>{locale === 'zh' ? '灵' : 'Qi'}+{item.qiRateBonus}%</span>
+                                <span>{locale === 'zh' ? '暴' : 'Crit'}+{item.critBonus}%</span>
+                                {(item.dodgeBonus ?? 0) > 0 && <span className="text-sky-700">{locale === 'zh' ? '闪' : 'Dodge'}+{item.dodgeBonus}%</span>}
                               </div>
                               {item.affix && (
                                 <div
                                   className="mt-1 inline-block px-1.5 py-0.2 rounded bg-ink-900/90 text-gold-100 text-[9px] font-medium"
                                   title={locAffix(item.affix, locale).desc}
                                 >
-                                  ★ {item.affix.name}
+                                  ★ {locAffix(item.affix, locale).name}
                                 </div>
                               )}
                               <div className="mt-1.5 pt-1 border-t border-paper-300/60 flex gap-1">
@@ -1161,22 +1210,22 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                   type="button"
                                   disabled={state.ores < 3 || state.stones < 80}
                                   onClick={() => showToast(state.reforgeAffix(slot).msg)}
-                                  title="消耗 玄铁×3 + 灵石×80 洗炼词条"
+                                  title={locale === 'zh' ? '消耗 玄铁×3 + 灵石×80 洗炼词条' : 'Reforge affix (3 Ore + 80 Stones)'}
                                   className={`flex-1 py-0.5 rounded text-[9px] font-serif font-bold transition ${
                                     state.ores >= 3 && state.stones >= 80
                                       ? 'bg-paper-50 hover:bg-gold-100 border border-gold-500/60 text-gold-700'
                                       : 'bg-paper-200/70 text-ink-400 cursor-not-allowed'
                                   }`}
                                 >
-                                  🎲 洗炼
+                                  {locale === 'zh' ? '🎲 洗炼' : '🎲 Reforge'}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => showToast(state.enhanceEquipped(slot).msg)}
-                                  title="强化当前部位装备"
+                                  title={locale === 'zh' ? '强化当前部位装备' : 'Enhance equipped item'}
                                   className="flex-1 py-0.5 rounded text-[9px] font-serif font-bold bg-paper-50 hover:bg-cinnabar-100 border border-cinnabar-500/50 text-cinnabar-600 transition"
                                 >
-                                  ✦ 强化
+                                  {locale === 'zh' ? '✦ 强化' : '✦ Enhance'}
                                 </button>
                               </div>
                             </div>
@@ -1261,7 +1310,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
 
                   {state.inventory.length === 0 ? (
                     <div className="py-10 text-center text-xs text-ink-500">
-                      行囊空空，待秘境斩妖或炼器炉锻造后法宝将收入囊中。
+                      {t(locale, 'bagEmpty')}
                     </div>
                   ) : (
                     <div className="grid grid-cols-3 gap-2.5">
@@ -1509,10 +1558,10 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                         <div className="mt-2.5 grid grid-cols-2 gap-1.5">
                           {(
                             [
-                              { slot: 'sword', icon: '⚔️', zh: '锻造飞剑', costZh: '铁×5 · 石×60', ok: state.ores >= 5 && state.stones >= 60 },
-                              { slot: 'talisman', icon: '🧿', zh: '祭炼玉符', costZh: '铁×4 草×2 石×60', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
-                              { slot: 'necklace', icon: '📿', zh: '祭炼项链', costZh: '铁×4 草×2 石×60', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
-                              { slot: 'ring', icon: '💍', zh: '祭炼灵戒', costZh: '铁×4 草×2 石×60', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
+                              { slot: 'sword', icon: '⚔️', zh: '锻造飞剑', en: 'Forge Sword', costZh: '铁×5 · 石×60', costEn: '5 Ore · 60 St', ok: state.ores >= 5 && state.stones >= 60 },
+                              { slot: 'talisman', icon: '🧿', zh: '祭炼玉符', en: 'Forge Charm', costZh: '铁×4 草×2 石×60', costEn: '4O · 2H · 60S', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
+                              { slot: 'necklace', icon: '📿', zh: '祭炼项链', en: 'Forge Necklace', costZh: '铁×4 草×2 石×60', costEn: '4O · 2H · 60S', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
+                              { slot: 'ring', icon: '💍', zh: '祭炼灵戒', en: 'Forge Ring', costZh: '铁×4 草×2 石×60', costEn: '4O · 2H · 60S', ok: state.ores >= 4 && state.herbs >= 2 && state.stones >= 60 },
                             ] as const
                           ).map((f) => (
                             <button
@@ -1529,9 +1578,9 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                               }`}
                             >
                               <div className="text-[11px] font-serif font-bold">
-                                {f.icon} {f.zh}
+                                {f.icon} {locale === 'zh' ? f.zh : f.en}
                               </div>
-                              <div className="text-[9px] opacity-85">{f.costZh}</div>
+                              <div className="text-[9px] opacity-85">{locale === 'zh' ? f.costZh : f.costEn}</div>
                             </button>
                           ))}
                         </div>
@@ -1613,10 +1662,10 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                         <div className="mt-2.5 grid grid-cols-2 gap-1.5">
                           {(
                             [
-                              { slot: 'robe', icon: '👘', zh: '织造道袍' },
-                              { slot: 'crown', icon: '👑', zh: '织造道冠' },
-                              { slot: 'bracer', icon: '🛡️', zh: '织造护腕' },
-                              { slot: 'pants', icon: '👖', zh: '织造下装' },
+                              { slot: 'robe', icon: '👘', zh: '织造道袍', en: 'Weave Robe' },
+                              { slot: 'crown', icon: '👑', zh: '织造道冠', en: 'Weave Crown' },
+                              { slot: 'bracer', icon: '🛡️', zh: '织造护腕', en: 'Weave Bracer' },
+                              { slot: 'pants', icon: '👖', zh: '织造下装', en: 'Weave Greaves' },
                             ] as const
                           ).map((a) => {
                             const ok = state.herbs >= 5 && state.stones >= 60;
@@ -1633,9 +1682,11 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                 }`}
                               >
                                 <div className="text-[11px] font-serif font-bold">
-                                  {a.icon} {a.zh}
+                                  {a.icon} {locale === 'zh' ? a.zh : a.en}
                                 </div>
-                                <div className="text-[9px] opacity-90">灵草×5 · 灵石×60</div>
+                                <div className="text-[9px] opacity-90">
+                                  {locale === 'zh' ? '灵草×5 · 灵石×60' : '5 Herbs · 60 St'}
+                                </div>
                               </button>
                             );
                           })}
@@ -1747,7 +1798,15 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                 {pLoc.name}
                               </span>
                               <span className="text-[10px] text-cinnabar-600 font-medium whitespace-nowrap">
-                                {active ? `${pLv}重 · 当前` : pLv > 1 ? `${pLv}重` : pLoc.tag}
+                                {active
+                                  ? locale === 'zh'
+                                    ? `${pLv}重 · 当前`
+                                    : `Lv.${pLv} · Active`
+                                  : pLv > 1
+                                    ? locale === 'zh'
+                                      ? `${pLv}重`
+                                      : `Lv.${pLv}`
+                                    : pLoc.tag}
                               </span>
                             </div>
                             <p className="mt-1 text-[10px] text-ink-600 leading-snug">{pLoc.desc}</p>
@@ -1759,8 +1818,9 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                     {/* Active Dao Path Mastery Development Panel (1-10 + 3/6/9 Milestones!) */}
                     {state.daoPath &&
                       (() => {
-                        const activeDao = DAO_PATHS.find((p) => p.id === state.daoPath);
-                        if (!activeDao) return null;
+                        const rawActiveDao = DAO_PATHS.find((p) => p.id === state.daoPath);
+                        if (!rawActiveDao) return null;
+                        const activeDao = locDaoPath(rawActiveDao, locale);
                         const curLv = state.daoPathLevels?.[activeDao.id] ?? 1;
                         const isMax = curLv >= MAX_DAO_LEVEL;
                         const upCost = getDaoUpgradeCost(curLv);
@@ -1770,13 +1830,19 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                             <div className="flex items-center justify-between gap-2 flex-wrap">
                               <div>
                                 <div className="font-serif font-bold text-xs text-ink-900 flex items-center gap-1.5">
-                                  <span>✦ 本命流派修炼：【{activeDao.name}】</span>
+                                  <span>
+                                    {locale === 'zh'
+                                      ? `✦ 本命流派修炼：【${activeDao.name}】`
+                                      : `✦ Dao Path Mastery: [${activeDao.name}]`}
+                                  </span>
                                   <span className="px-1.5 py-0.2 rounded bg-gold-600 text-paper-50 font-mono text-[10px]">
-                                    第 {curLv} / {MAX_DAO_LEVEL} 重
+                                    {locale === 'zh' ? `第 ${curLv} / ${MAX_DAO_LEVEL} 重` : `Lv.${curLv} / ${MAX_DAO_LEVEL}`}
                                   </span>
                                   {curLv > 1 && (
                                     <span className="text-[10px] text-jade-700 font-bold">
-                                      大道精通：攻/灵 +{(curLv - 1) * 6}%
+                                      {locale === 'zh'
+                                        ? `大道精通：攻/灵 +${(curLv - 1) * 6}%`
+                                        : `Mastery: ATK/Qi +${(curLv - 1) * 6}%`}
                                     </span>
                                   )}
                                 </div>
@@ -1794,7 +1860,13 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                       : 'bg-paper-200 text-ink-500 cursor-not-allowed'
                                 }`}
                               >
-                                {isMax ? '大道圆满' : `参悟进阶 (${upCost} 灵石)`}
+                                {isMax
+                                  ? locale === 'zh'
+                                    ? '大道圆满'
+                                    : 'Max Mastery'
+                                  : locale === 'zh'
+                                    ? `参悟进阶 (${upCost} 灵石)`
+                                    : `Ascend (${upCost} St)`}
                               </button>
                             </div>
 
@@ -1819,7 +1891,9 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                                           unlocked ? 'bg-jade-600 text-paper-50' : 'bg-paper-200 text-ink-500'
                                         }`}
                                       >
-                                        {m.lv}重{unlocked ? '已成' : '解锁'}
+                                        {locale === 'zh'
+                                          ? `${m.lv}重${unlocked ? '已成' : '解锁'}`
+                                          : `Lv.${m.lv}${unlocked ? ' ✓' : ''}`}
                                       </span>
                                     </div>
                                     <p className="mt-1 text-ink-700 leading-snug">{m.desc}</p>
@@ -2191,7 +2265,7 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                 <div className="text-jade-600 font-medium">
                   {locale === 'zh'
                     ? `斩获法宝：【${state.stageClearReport.dropName}】`
-                    : `Artifact: [${state.stageClearReport.dropName}]`}
+                    : `Artifact: [${locArtifactName(state.stageClearReport.dropName, locale)}]`}
                 </div>
               </div>
 
@@ -2506,8 +2580,9 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
               </div>
               <div className="mt-4 grid grid-cols-3 gap-3">
                 {state.pendingDestinyChoices.map((dId) => {
-                  const def = DESTINY_TALENTS.find((d) => d.id === dId);
-                  if (!def) return null;
+                  const rawDef = DESTINY_TALENTS.find((d) => d.id === dId);
+                  if (!rawDef) return null;
+                  const def = locDestiny(rawDef, locale);
                   const isLeg = def.tier === 'legendary';
                   return (
                     <button
@@ -2583,8 +2658,8 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                       {locArtifactName(state.merchantOffer.artifact.name, locale)}
                     </div>
                     <div className="text-[11px] text-ink-600 mt-0.5">
-                      攻+{state.merchantOffer.artifact.atkBonus} · 灵+{state.merchantOffer.artifact.qiRateBonus}% · 暴+{state.merchantOffer.artifact.critBonus}%
-                      {state.merchantOffer.artifact.affix ? ` · ★${state.merchantOffer.artifact.affix.name}` : ''}
+                      {locale === 'zh' ? '攻' : 'ATK'}+{state.merchantOffer.artifact.atkBonus} · {locale === 'zh' ? '灵' : 'Qi'}+{state.merchantOffer.artifact.qiRateBonus}% · {locale === 'zh' ? '暴' : 'Crit'}+{state.merchantOffer.artifact.critBonus}%
+                      {state.merchantOffer.artifact.affix ? ` · ★${locAffix(state.merchantOffer.artifact.affix, locale).name}` : ''}
                     </div>
                   </div>
                   <button
@@ -2599,7 +2674,13 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                           : 'bg-paper-200 text-ink-500 cursor-not-allowed'
                     }`}
                   >
-                    {state.merchantOffer.boughtArtifact ? '已售罄' : `${state.merchantOffer.artifactPrice} 灵石`}
+                    {state.merchantOffer.boughtArtifact
+                      ? locale === 'zh'
+                        ? '已售罄'
+                        : 'Sold Out'
+                      : locale === 'zh'
+                        ? `${state.merchantOffer.artifactPrice} 灵石`
+                        : `${state.merchantOffer.artifactPrice} St`}
                   </button>
                 </div>
 
@@ -2625,7 +2706,13 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                           : 'bg-paper-200 text-ink-500 cursor-not-allowed'
                     }`}
                   >
-                    {state.merchantOffer.boughtPill ? '已售罄' : `${state.merchantOffer.pillPrice} 灵石`}
+                    {state.merchantOffer.boughtPill
+                      ? locale === 'zh'
+                        ? '已售罄'
+                        : 'Sold Out'
+                      : locale === 'zh'
+                        ? `${state.merchantOffer.pillPrice} 灵石`
+                        : `${state.merchantOffer.pillPrice} St`}
                   </button>
                 </div>
 
@@ -2651,7 +2738,13 @@ export const FullView: React.FC<Props> = ({ onSwitchToBar, onBackToTitle }) => {
                           : 'bg-paper-200 text-ink-500 cursor-not-allowed'
                     }`}
                   >
-                    {state.merchantOffer.boughtMat ? '已售罄' : `${state.merchantOffer.matPrice} 灵石`}
+                    {state.merchantOffer.boughtMat
+                      ? locale === 'zh'
+                        ? '已售罄'
+                        : 'Sold Out'
+                      : locale === 'zh'
+                        ? `${state.merchantOffer.matPrice} 灵石`
+                        : `${state.merchantOffer.matPrice} St`}
                   </button>
                 </div>
               </div>

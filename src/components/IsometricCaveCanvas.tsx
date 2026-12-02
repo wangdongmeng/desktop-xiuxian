@@ -405,7 +405,7 @@ export const IsometricCaveCanvas: React.FC<Props> = ({ onNotify }) => {
     } else {
       swapGridCells(selectedCell, hitIdx);
       setSelectedCell(null);
-      onNotify('已调整 2.5D 仙山洞府风水布局！');
+      onNotify(locale === 'zh' ? '已调整 2.5D 仙山洞府风水布局！' : 'Updated 2.5D Sanctuary Feng Shui layout!');
     }
   };
 
@@ -427,10 +427,10 @@ export const IsometricCaveCanvas: React.FC<Props> = ({ onNotify }) => {
         </div>
         <div className="flex items-center gap-1 bg-paper-200/80 p-0.5 rounded-lg border border-paper-300/70">
           {[
-            { k: 'dawn' as TimeOfDay, icon: Sunrise, title: '晨曦' },
-            { k: 'day' as TimeOfDay, icon: Sun, title: '白昼' },
-            { k: 'dusk' as TimeOfDay, icon: Sunset, title: '黄昏' },
-            { k: 'night' as TimeOfDay, icon: Moon, title: '月夜赏灯' },
+            { k: 'dawn' as TimeOfDay, icon: Sunrise, title: locale === 'zh' ? '晨曦' : 'Dawn' },
+            { k: 'day' as TimeOfDay, icon: Sun, title: locale === 'zh' ? '白昼' : 'Day' },
+            { k: 'dusk' as TimeOfDay, icon: Sunset, title: locale === 'zh' ? '黄昏' : 'Dusk' },
+            { k: 'night' as TimeOfDay, icon: Moon, title: locale === 'zh' ? '月夜赏灯' : 'Moonlit Night' },
           ].map(({ k, icon: Icon, title }) => (
             <button
               key={k}
